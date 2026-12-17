@@ -59,10 +59,47 @@ The site needs an OAuth client ID so Google can show the sign-in screen.
 While the consent screen is in Testing, Google shows an "unverified app" notice to test users; choose Continue.
 The app only requests `spreadsheets.readonly`.
 
+## How the code is organised
+
+Plain HTML, CSS and JavaScript modules, with no build step: GitHub Pages serves the files as they are.
+
+```
+index.html            page structure: sidebar, header, bottom tabs and one <section> per screen
+config.js             optional Google OAuth client ID
+css/
+  base.css            theme colours (light and dark) and shared pieces: cards, buttons, bars
+  layout.css          sidebar, phone header and tabs, banners, portfolio picker menu
+  screens.css         styles for each screen
+js/
+  main.js             start-up: draws the current screen, routing (#overview, #holdings…), clicks
+  state.js            the app's state in one object, and what is saved in localStorage
+  selection.js        owners and the portfolio picker: All, one person, one sheet, or any mix
+  model.js            turns loaded sheets into the numbers the screens show
+  google.js           Google sign-in and reading sheets through the Sheets API
+  sheets.js           connecting, editing and removing sheets
+  dom.js, format.js   small helpers: DOM, localStorage, money/percent/date formatting
+  data/
+    sheet-values.js   reading cells: numbers, dates, columns found by header name
+    stocks.js         stock sheets: Portfolio, Statistics, ROI_History, Stock_Transaction
+    fixed-income.js   fixed-income sheets: Holdings and Transactions, per-holding maths
+    xirr.js           XIRR, on the same basis as Google Sheets
+  views/
+    shell.js          sidebar, picker menu, navigation, banners, theme
+    overview.js, stocks.js, fixed-income.js, allocation.js, income.js, settings.js
+```
+
+How a screen gets drawn: `main.js` calls `currentModel()` (model.js) for the picked sheets, then the
+screen's `render…()` function in `views/` fills in its part of `index.html`. Anything that changes
+data calls `render()` from state.js to redraw.
+
+When you change the CSS or `js/main.js`, bump their `?v=` number in `index.html` so browsers fetch the
+new copy straight away. Other files can take up to about 10 minutes to refresh, since GitHub Pages lets
+browsers cache them for that long.
+
 ## Run locally
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000.
+Then open http://localhost:8000. (Opening index.html straight from disk won't work, because browsers only load JavaScript modules from a server.)
