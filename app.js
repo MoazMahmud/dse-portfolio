@@ -1,4 +1,5 @@
-/* DSE Portfolio — reads your own Google Sheets in the browser with Google sign-in.
+/* Investment Portfolio — DSE stocks plus fixed income (sukuk, sanchayapatra), read from your own
+   Google Sheets in the browser with Google sign-in.
    Nothing is sent anywhere else: the sheet list, theme and last-synced numbers stay in this browser. */
 (() => {
 'use strict';
@@ -60,8 +61,8 @@ function parseRoi(values){
 function parseTx(values){
   if(!values||values.length<2)return[];
   const h=hmap(values[0]),g=(r,k)=>h[k]==null?undefined:r[h[k]];
-  return values.slice(1).map(r=>({d:dayNum(g(r,'record date')),t:String(g(r,'stock')??'').trim(),type:String(g(r,'type')??'').trim(),
-    qty:num(g(r,'quantity')),price:num(g(r,'price')),amt:num(g(r,'net amount')),gain:num(g(r,'gain'))}))
+  return values.slice(1).map(r=>{const d=dayNum(g(r,'record date'));return{d,cd:dayNum(g(r,'cashflow date'))??d,t:String(g(r,'stock')??'').trim(),type:String(g(r,'type')??'').trim(),
+    qty:num(g(r,'quantity')),price:num(g(r,'price')),amt:num(g(r,'net amount')),gain:num(g(r,'gain'))}})
     .filter(x=>x.t&&x.d!=null).sort((a,b)=>b.d-a.d);
 }
 function merge(parts){
@@ -86,14 +87,77 @@ function merge(parts){
   return {held:H,closed:C,T,st,tx,series:parts.filter(p=>p.roi.length).map(p=>({name:p.name,color:p.color,pts:p.roi}))};
 }
 
+/* ---------------- fixed income: Holdings + Transactions tabs ----------------
+   Read unformatted: numbers come raw, dates as serial days, percents as fractions. */
+const todayNum=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
+function fdate(v){if(typeof v==='number')return Math.round(v)-25569;return dayNum(v)}
+function fnum(v){return typeof v==='number'?v:num(v)}
+function frate(v){if(typeof v==='number')return v<1?v*100:v;return num(v)}
+function fkind(t){t=String(t||'').toLowerCase();return/buy|purchase|invest|deposit|install/.test(t)?'buy':/coupon|profit|interest|income/.test(t)?'coupon':/matur|encash|redeem|redemption|sell/.test(t)?'back':null}
+function parseFI(hv,tv){
+  if(!hv||hv.length<2)return null;
+  const h=hmap(hv[0]),g=(r,k)=>h[k]==null?undefined:r[h[k]],s=(r,k)=>String(g(r,k)??'').trim();
+  if(h.id==null||h.holder==null)return null;
+  const H=[];
+  for(const r of hv.slice(1)){
+    const id=s(r,'id'),holder=s(r,'holder');
+    if(!id||!holder)continue; // blank rows and the totals row (it has no holder)
+    H.push({id,holder,type:s(r,'type')||'Other',name:s(r,'name')||id,buy:fdate(g(r,'purchase date')),mat:fdate(g(r,'maturity date')),rate:frate(g(r,'rate %')??g(r,'rate'))});
+  }
+  const t=hmap((tv||[])[0]),tg=(r,k)=>t[k]==null?undefined:r[t[k]];
+  const T=(tv||[]).slice(1).map(r=>{const gross=fnum(tg(r,'gross')),tax=fnum(tg(r,'tax'))||0,net=fnum(tg(r,'net')),type=String(tg(r,'type')??'').trim();
+      return{d:fdate(tg(r,'date')),id:String(tg(r,'id')??'').trim(),type,kind:fkind(type),tax,net:gross!=null?gross-tax:net,note:String(tg(r,'notes')??'').trim()}})
+    .filter(x=>x.d!=null&&x.id&&x.kind&&x.net!=null);
+  return{H,T};
+}
+// Annual rate (in %) that makes the dated cash flows net to zero; same 365-day basis as Google Sheets' XIRR.
+function xirr(flows){
+  if(flows.length<2||!flows.some(f=>f.v>0)||!flows.some(f=>f.v<0))return null;
+  const d0=Math.min(...flows.map(f=>f.d)),npv=r=>flows.reduce((a,f)=>a+f.v/Math.pow(1+r,(f.d-d0)/365),0);
+  let lo=-0.99,hi=1,flo=npv(lo),fhi=npv(hi);
+  while(flo*fhi>0&&hi<1e4){hi*=4;fhi=npv(hi)}
+  if(!(flo*fhi<=0))return null;
+  for(let i=0;i<300&&hi-lo>1e-12;i++){const m=(lo+hi)/2,fm=npv(m);if(fm===0)return m*100;if(flo*fm<0){hi=m}else{lo=m;flo=fm}}
+  return(lo+hi)/2*100;
+}
+// holders: a Set of lower-cased holder names, or null for everyone
+function fiModel(parts,holders,colorOf){
+  const today=todayNum(),rows=[],all=[];
+  for(const p of parts){
+    const byId=new Map();
+    p.H.forEach(x=>{if(holders&&!holders.has(x.holder.toLowerCase()))return;
+      const r={...x,key:p.id+':'+x.id,color:colorOf(x.holder)||p.color,inv:0,cpn:0,tax:0,back:0,tx:[]};byId.set(x.id,r);rows.push(r)});
+    p.T.forEach(t=>{const r=byId.get(t.id);if(!r)return;r.tx.push(t);r.tax+=t.tax||0;if(t.kind==='buy')r.inv+=t.net;else if(t.kind==='coupon')r.cpn+=t.net;else r.back+=t.net});
+  }
+  if(!rows.length)return null;
+  const T={out:0,inv:0,cpn:0,tax:0,back:0,ret:0,xirr:null,byType:{}};
+  rows.forEach(r=>{
+    r.out=Math.max(0,r.inv-r.back);r.ret=r.cpn+Math.max(0,r.back-r.inv);
+    r.active=r.out>0.005||(!r.tx.length&&(r.mat==null||r.mat>=today));
+    r.incp=r.inv?r.cpn/r.inv*100:null;
+    const f=r.tx.map(t=>({d:t.d,v:t.kind==='buy'?-t.net:t.net}));
+    if(r.out>0.005)f.push({d:today,v:r.out}); // still held: counted at face value today
+    r.xirr=r.active&&r.ret<0.005?null:xirr(f);all.push(...f); // nothing paid yet (DPS, FDR): no return to show until it pays
+    const bk=r.tx.filter(t=>t.kind==='back').map(t=>t.d);r.ended=r.active?null:bk.length?Math.max(...bk):r.mat;
+    for(const k of['out','inv','cpn','tax','back','ret'])T[k]+=r[k];
+    if(r.out>0.005)T.byType[r.type]=(T.byType[r.type]||0)+r.out;
+  });
+  T.xirr=xirr(all);T.incp=T.inv?T.ret/T.inv*100:null;
+  const active=rows.filter(r=>r.active).sort((a,b)=>b.out-a.out),closed=rows.filter(r=>!r.active).sort((a,b)=>(b.ended||0)-(a.ended||0));
+  const tx=rows.flatMap(r=>r.tx.map(t=>({...t,name:r.name,holder:r.holder,color:r.color}))).sort((a,b)=>b.d-a.d);
+  return{active,closed,T,tx,today,holders:[...new Set(rows.map(r=>r.holder))]};
+}
+
 /* ---------------- app state ---------------- */
 const CFG=window.DSE_CONFIG||{};
 const SCOPE='https://www.googleapis.com/auth/spreadsheets.readonly';
-const RANGES={pf:['Portfolio','A1:AZ80'],st:['Statistics','A1:B60'],roi:['ROI_History','A1:J6000'],tx:['Stock_Transaction','A1:P40']};
+const RANGES={pf:['Portfolio','A1:AZ80'],st:['Statistics','A1:B60'],roi:['ROI_History','A1:J6000'],tx:['Stock_Transaction','A1:P6000']};
 const REQ=['Portfolio','Statistics'],OPT=['ROI_History','Stock_Transaction'];
+const FRANGES=[['Holdings','A1:Z300'],['Transactions','A1:L5000']],FREQ=['Holdings','Transactions'];
 const COLORS=[['Blue','#4A8BC9'],['Amber','#E3A24A'],['Teal','#2E8C82'],['Plum','#8A5AA8']];
 const ROLEC={Core:'var(--core)',Growth:'var(--grow)',Tactical:'var(--tac)'};
-const VIEWS=['overview','holdings','allocation','income','settings'];
+const ASSETC=['var(--core)','var(--tac)','var(--grow)','var(--teal)','var(--plum)'];
+const VIEWS=['overview','holdings','fixed','allocation','income','settings'];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tk=(n,dp=0)=>n==null?'—':'৳'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:dp,maximumFractionDigits:dp});
@@ -101,12 +165,15 @@ const stk=n=>n==null?'—':(n<0?'−':'+')+tk(n);
 const pc=(n,dp=2)=>n==null?'—':(n<0?'−':n>0?'+':'')+Math.abs(n).toFixed(dp)+'%';
 const cls=n=>n==null?'':n<0?'down':'up';
 const dLabel=d=>new Date(d*864e5).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'});
+const mLabel=d=>d==null?'—':new Date(d*864e5).toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});
+const left=(d,today)=>{if(d==null)return'';if(d<today)return'matured';const m=Math.round((d-today)/30.44),y=Math.floor(m/12),mo=m%12;return m<1?'this month':'in '+[y?y+'y':'',mo?mo+'m':''].filter(Boolean).join(' ')};
+const rateTxt=r=>r==null?'—':(+r).toFixed(2)+'%';
 const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
 const store={get(k,f){try{const v=localStorage.getItem(k);return v==null?f:JSON.parse(v)}catch(e){return f}},
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
 const S={sheets:store.get('dse.sheets',[]),cur:store.get('dse.cur',null),view:'overview',range:store.get('dse.range','1Y'),
-  filter:'All',sort:'mv',dir:-1,sel:null,divMode:'amt',data:{},menu:false,conn:null,
+  filter:'All',sort:'mv',dir:-1,sel:null,divMode:'amt',data:{},menu:false,conn:null,edit:null,
   token:store.get('dse.token',null),authMsg:null,theme:store.get('dse.theme','auto'),mini:store.get('dse.mini',false)};
 S.sheets.forEach(s=>{const c=store.get('dse.cache.'+s.id,null);if(c)S.data[s.id]={...c}});
 
@@ -168,6 +235,7 @@ async function meta(id){
 }
 async function loadSheet(s){
   const d=S.data[s.id]=S.data[s.id]||{};d.loading=true;d.err=null;render();
+  if(kindOf(s)==='fi')return loadFI(s,d);
   try{
     const m=await meta(s.id),keys=Object.keys(RANGES).filter(k=>m.tabs.includes(RANGES[k][0]));
     if(!keys.includes('pf'))throw{code:'tabs'};
@@ -177,6 +245,17 @@ async function loadSheet(s){
     keys.forEach((k,i)=>{const vr=(j.valueRanges||[])[i];out[k]=(vr&&vr.values)||[]});
     Object.assign(d,out,{at:Date.now(),parsed:null,loading:false,err:null});
     store.set('dse.cache.'+s.id,{pf:d.pf,st:d.st,roi:d.roi,tx:d.tx,at:d.at});
+  }catch(e){d.loading=false;d.err=e}
+  render();
+}
+async function loadFI(s,d){
+  try{
+    const m=await meta(s.id);
+    if(!FREQ.every(t=>m.tabs.includes(t)))throw{code:'tabs',kind:'fi'};
+    const q=FRANGES.map(([t,r])=>'ranges='+encodeURIComponent("'"+t+"'!"+r)).join('&')+'&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER';
+    const j=await gapi('spreadsheets/'+encodeURIComponent(s.id)+'/values:batchGet?'+q),vr=j.valueRanges||[];
+    Object.assign(d,{h:(vr[0]&&vr[0].values)||[],t:(vr[1]&&vr[1].values)||[],at:Date.now(),parsed:null,loading:false,err:null});
+    store.set('dse.cache.'+s.id,{h:d.h,t:d.t,at:d.at});
   }catch(e){d.loading=false;d.err=e}
   render();
 }
@@ -192,27 +271,48 @@ function errText(e){
   switch(e.code){
     case'auth':return'Your Google sign-in has expired. Sign in again to refresh.';
     case'net':return'Couldn’t reach Google. Check your connection and try again.';
-    case'tabs':return'This sheet has no Portfolio tab.';
+    case'tabs':return e.kind==='fi'?'This sheet needs Holdings and Transactions tabs.':'This sheet has no Portfolio tab.';
     case'http':return e.status===403?'Your Google account can’t open this sheet, or the Google Sheets API isn’t turned on for your sign-in client.':e.status===404?'That sheet wasn’t found. Check the link.':'Google Sheets returned an error'+(e.msg?': '+e.msg:'.');
   }
   return'Something went wrong.';
 }
 
 /* ---------------- view model ---------------- */
+/* Each stock sheet belongs to one owner, matched to the Holder column of the fixed-income sheet.
+   Picking a stock sheet shows its stocks plus that owner's fixed income; "All" shows everything. */
+const kindOf=s=>s&&s.kind==='fi'?'fi':'stock';
+const ownerOf=s=>String((s.owner||'').trim()||String(s.name||'').trim().split(/\s+/)[0]||'');
+const isAll=()=>S.cur==='all'&&S.sheets.length>1;
+function curSheet(){return S.sheets.find(x=>x.id===S.cur)||S.sheets.find(x=>kindOf(x)==='stock')||S.sheets[0]}
 function curSheets(){
   if(!S.sheets.length)return[];
-  if(S.cur==='all'&&S.sheets.length>1)return S.sheets.filter(s=>s.combine!==false);
-  return[S.sheets.find(x=>x.id===S.cur)||S.sheets[0]];
+  if(isAll())return S.sheets.filter(s=>s.combine!==false);
+  const s=curSheet();
+  return kindOf(s)==='fi'?[s]:[s,...S.sheets.filter(x=>kindOf(x)==='fi')];
 }
 function parsed(s){
-  const d=S.data[s.id];if(!d||!d.pf)return null;
+  const d=S.data[s.id];if(!d||!d.pf||kindOf(s)!=='stock')return null;
   if(!d.parsed){const pf=parsePortfolio(d.pf);d.parsed=pf&&{pf,st:parseStats(d.st),roi:parseRoi(d.roi),tx:parseTx(d.tx),name:s.name,color:s.color}}
   return d.parsed;
 }
+function parsedFI(s){
+  const d=S.data[s.id];if(!d||!d.h||kindOf(s)!=='fi')return null;
+  if(!d.parsed){const p=parseFI(d.h,d.t);d.parsed=p&&{...p,id:s.id,name:s.name,color:s.color}}
+  return d.parsed;
+}
+function holderColor(name){const n=String(name).toLowerCase(),s=S.sheets.find(x=>kindOf(x)==='stock'&&ownerOf(x).toLowerCase()===n);return s?s.color:null}
+function fiFor(sheets,holders){const fp=sheets.filter(x=>kindOf(x)==='fi').map(parsedFI).filter(Boolean);return fp.length?fiModel(fp,holders,holderColor):null}
 function model(){
   const sheets=curSheets(),parts=[];
   for(const s of sheets){const p=parsed(s);if(p)parts.push(p)}
-  return{sheets,parts,M:parts.length?merge(parts):null};
+  const one=!isAll()&&sheets[0]&&kindOf(sheets[0])==='stock'?sheets[0]:null;
+  const F=fiFor(sheets,one?new Set([ownerOf(one).toLowerCase()]):null);
+  return{sheets,parts,M:parts.length||F?merge(parts):null,F};
+}
+// Total value counts stocks at market value plus fixed income still held (at face value)
+function grand(M,F){
+  const fo=F?F.T.out:0,value=M.T.mv+fo,ret=M.T.roi+(F?F.T.ret:0),base=(M.T.base||0)+(F?F.T.inv:0);
+  return{value,fo,ret,base,retp:base?ret/base*100:null,stocks:M.held.length+M.closed.length>0};
 }
 
 /* ---------------- rendering ---------------- */
@@ -229,18 +329,26 @@ function renderBanner(sheets,M){
   sheets.forEach(s=>{const e=(S.data[s.id]||{}).err;if(e&&!(e.code==='auth'&&!hasToken()))out.push(bannerHtml('<b>'+esc(s.name)+':</b> '+esc(errText(e)),e.code==='auth'?'<button class="btn pri" data-act="signin">Sign in again</button>':'<button class="btn" data-act="sync">Try again</button>'))});
   $('banner').innerHTML=out.join('');
 }
+function pickSub(x){
+  const d=S.data[x.id]||{};
+  if(kindOf(x)==='fi'){const F=fiFor([x],null);return F?F.active.length+' fixed income · '+tk(F.T.out):d.loading?'Loading…':'Not loaded yet'}
+  const p=parsed(x);if(!p)return d.loading?'Loading…':'Not loaded yet';
+  const F=fiFor(S.sheets,new Set([ownerOf(x).toLowerCase()]));
+  return p.pf.held.length+' stocks'+(F?' · '+F.active.length+' fixed income':'')+' · '+tk(p.pf.T.mv+(F?F.T.out:0));
+}
 function renderShell(){
-  const multi=S.cur==='all'&&S.sheets.length>1,s=multi?null:curSheets()[0];
+  const multi=isAll(),s=multi?null:curSheet();
   const name=multi?'All portfolios':s?s.name:'No sheet yet';
   const dot=multi?'conic-gradient('+S.sheets.map((x,i,a)=>x.color+' '+(i/a.length*100)+'% '+((i+1)/a.length*100)+'%').join(',')+')':s?s.color:'#888';
   for(const k of['D','M']){$('pickName'+k).textContent=name;$('pickDot'+k).style.background=dot}
-  const items=S.sheets.map(x=>{const p=parsed(x),d=S.data[x.id]||{};return'<button data-pick="'+esc(x.id)+'" aria-pressed="'+(!multi&&s&&s.id===x.id)+'"><span class="dot" style="background:'+esc(x.color)+'"></span><span style="flex:1"><b>'+esc(x.name)+'</b><small>'+(p?p.pf.held.length+' stocks · '+tk(p.pf.T.mv):d.loading?'Loading…':'Not loaded yet')+'</small></span></button>'});
-  if(S.sheets.length>1)items.push('<button data-pick="all" aria-pressed="'+multi+'"><span class="dot" style="background:var(--mute)"></span><span style="flex:1"><b>All portfolios</b><small>Combined view</small></span></button>');
-  items.push('<a href="#settings"><span style="width:9px;text-align:center;font-weight:700">+</span><span><b>Connect another sheet</b><small>Same tabs as your current sheet</small></span></a>');
+  const items=S.sheets.map(x=>'<button data-pick="'+esc(x.id)+'" aria-pressed="'+(!multi&&s&&s.id===x.id)+'"><span class="dot" style="background:'+esc(x.color)+'"></span><span style="flex:1"><b>'+esc(x.name)+'</b><small>'+esc(pickSub(x))+'</small></span></button>');
+  if(S.sheets.length>1)items.push('<button data-pick="all" aria-pressed="'+multi+'"><span class="dot" style="background:var(--mute)"></span><span style="flex:1"><b>All portfolios</b><small>Everything combined</small></span></button>');
+  items.push('<a href="#settings"><span style="width:9px;text-align:center;font-weight:700">+</span><span><b>Connect another sheet</b><small>Stocks or fixed income</small></span></a>');
   items.push('<div class="mtheme"><span>Theme</span><div class="seg themeSeg" role="group" aria-label="Theme"></div></div>');
   $('menu').innerHTML=items.join('');
   $('menu').classList.toggle('open',S.menu);$('mshade').classList.toggle('open',S.menu);
-  for(const nav of['navD','navM'])$(nav).querySelectorAll('a').forEach(a=>{if(a.dataset.v===S.view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  const hasFI=S.sheets.some(x=>kindOf(x)==='fi');
+  for(const nav of['navD','navM'])$(nav).querySelectorAll('a').forEach(a=>{if(a.dataset.v===S.view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');if(a.dataset.v==='fixed')a.hidden=!hasFI});
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+S.view));
   const at=Math.max(0,...curSheets().map(x=>(S.data[x.id]||{}).at||0));
   $('syncInfoD').textContent=syncing?'Syncing…':at?'Synced '+when(at):'Not synced yet';
@@ -250,22 +358,28 @@ function renderShell(){
   applyTheme();
 }
 
-function renderOverview(M,parts){
-  const T=M.T,st=M.st,multi=parts.length>1;
-  const comps=[['dividends',T.div],['realized gains',T.rg],['paper gains',T.ug]].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
-  $('h-ov').textContent=(T.roip>=0?'Up ':'Down ')+Math.abs(T.roip||0).toFixed(2)+'% overall'+(comps.length&&T.roi>0?', mostly from '+comps[0][0]:'');
-  $('ovKicker').textContent=(multi?parts.length+' portfolios combined':'DSE portfolio')+' · '+M.held.length+' stocks'+(st.since?' · since '+st.since:'');
-  $('kMv').textContent=tk(T.mv,2);$('kMvSub').textContent='Cost basis '+tk(T.cost);
-  $('kRoi').textContent=stk(T.roi);$('kRoi').className='num '+cls(T.roi);$('kRoiSub').textContent=pc(T.roip)+' on '+tk(T.base)+' bought';
-  $('kX').textContent=T.xirr==null?'—':pc(T.xirr);$('kXSub').textContent=multi?'Shown per portfolio':(st.cagr!=null?'CAGR '+pc(st.cagr).replace('+','')+(st.years?' over '+st.years.toFixed(1)+' years':''):'');
-  $('kInc').textContent=tk(T.div+T.rg);$('kIncSub').textContent='Dividends '+tk(T.div)+' · gains '+tk(T.rg);
-  const mx=Math.max(Math.abs(T.div),Math.abs(T.rg),Math.abs(T.ug),1);
-  $('brk').innerHTML=[['Dividends, net of tax',T.div],['Realized gains',T.rg],['Unrealized, on paper',T.ug]].map(([l,v])=>
+function renderOverview(M,parts,F){
+  const T=M.T,st=M.st,multi=parts.length>1,G=grand(M,F),cpn=F?F.T.ret:0;
+  const comps=[['dividends',T.div],['realized gains',T.rg],['paper gains',T.ug],['fixed-income coupons',cpn]].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  $('h-ov').textContent=(G.retp>=0?'Up ':'Down ')+Math.abs(G.retp||0).toFixed(2)+'% overall'+(comps.length&&G.ret>0?', mostly from '+comps[0][0]:'');
+  $('ovKicker').textContent=[isAll()?'All portfolios':multi?parts.length+' portfolios combined':'Investment portfolio',G.stocks?M.held.length+' stocks':'',F?F.active.length+' fixed income':'',st.since?'since '+st.since:''].filter(Boolean).join(' · ');
+  $('kMvL').textContent=F?'Total value':'Market value';
+  $('kMv').textContent=tk(G.value,F?0:2);$('kMvSub').textContent=F?(G.stocks?'Stocks '+tk(T.mv)+' · fixed income '+tk(F.T.out):'Fixed income still held'):'Cost basis '+tk(T.cost);
+  $('kRoi').textContent=stk(G.ret);$('kRoi').className='num '+cls(G.ret);$('kRoiSub').textContent=pc(G.retp)+' on '+tk(G.base)+' invested';
+  const sx=G.stocks?T.xirr:F&&F.T.xirr;
+  $('kX').textContent=sx==null?'—':pc(sx);
+  $('kXSub').textContent=[G.stocks?(multi?'Stocks: shown per portfolio':'Stocks'+(st.cagr!=null?' · CAGR '+pc(st.cagr).replace('+',''):'')):'Fixed income',G.stocks&&F?'fixed income '+pc(F.T.xirr):''].filter(Boolean).join(' · ');
+  $('kInc').textContent=tk(T.div+T.rg+cpn);$('kIncSub').textContent=[G.stocks?'Dividends '+tk(T.div):'',G.stocks?'gains '+tk(T.rg):'',F?'coupons '+tk(cpn):''].filter(Boolean).join(' · ');
+  const rows=[...(G.stocks?[['Dividends, net of tax',T.div],['Realized gains',T.rg],['Unrealized, on paper',T.ug]]:[]),...(F?[['Coupons, net of tax',cpn]]:[])];
+  const mx=Math.max(...rows.map(r=>Math.abs(r[1])),1);
+  $('brk').innerHTML=rows.map(([l,v])=>
     '<div class="brk"><div><span>'+l+'</span><b class="num '+cls(v)+'">'+stk(v)+'</b></div><div class="bar"><i style="width:'+(Math.abs(v)/mx*100).toFixed(1)+'%;background:'+(v<0?'var(--down)':'var(--up)')+'"></i></div></div>').join('')+
-    '<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;font-weight:700"><span>Total return</span><span class="num">'+stk(T.roi)+'</span></div>';
-  $('brkFoot').innerHTML='<span>Dividend tax paid '+tk(st.divTax)+'</span><span>Fees '+tk(st.fees)+'</span>';
+    '<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;font-weight:700"><span>Total return</span><span class="num">'+stk(G.ret)+'</span></div>';
+  $('brkFoot').innerHTML=(G.stocks?'<span>Dividend tax '+tk(st.divTax)+'</span><span>Fees '+tk(st.fees)+'</span>':'')+(F?'<span>Tax on coupons '+tk(F.T.tax)+'</span>':'');
+  $('chTitle').textContent=F?'Stock return %':'Total return %';
+  $('chCard').style.display=G.stocks?'flex':'none';
   $('ranges').innerHTML=['1M','3M','6M','1Y','All'].map(r=>'<button data-range="'+r+'" aria-pressed="'+(S.range===r)+'">'+r+'</button>').join('');
-  drawChart(M.series);
+  if(G.stocks)drawChart(M.series);
 }
 const SPAN={'1M':30,'3M':91,'6M':182,'1Y':365,All:1e6};
 function drawChart(series){
@@ -298,9 +412,9 @@ function renderHoldings(M){
   $('sortSeg').innerHTML=sorts.map(([k,l])=>'<button data-sort="'+k+'" aria-pressed="'+(S.sort===k)+'">'+l+(S.sort===k&&k!=='drift'?(S.dir<0?' ↓':' ↑'):'')+'</button>').join('');
   const key={mv:s=>s.mv,roip:s=>s.roip??-1e9,drift:s=>Math.abs((s.w||0)-(s.ideal||0)),t:s=>s.t}[S.sort];
   const list=M.held.filter(s=>S.filter==='All'||s.role===S.filter).sort((a,b)=>{const x=key(a),y=key(b);return(x<y?-1:x>y?1:0)*S.dir});
-  $('hoKicker').textContent=list.length+' stocks · '+tk(list.reduce((a,s)=>a+s.mv,0))+' · tap a stock for details';
+  $('hoKicker').textContent=M.held.length?list.length+' stocks · '+tk(list.reduce((a,s)=>a+s.mv,0))+' · tap a stock for details':'No stock sheet in this view';
   const top=[...M.held].filter(s=>s.ideal!=null).sort((a,b)=>((b.w||0)-b.ideal)-((a.w||0)-a.ideal));
-  $('h-ho').textContent=top.length>1?top[0].t+' and '+top[1].t+' sit furthest above their ideal weight':'Holdings';
+  $('h-ho').textContent=top.length>1?top[0].t+' and '+top[1].t+' sit furthest above their ideal weight':'Stocks';
   $('hHead').innerHTML='<span>Stock</span><span class="hx">Role</span><span class="r">Shares</span><span class="r hx">Avg cost</span><span class="r">Price</span><span class="r">Market value</span><span class="r">Weight</span><span class="r">Total return</span>';
   const wide=matchMedia('(min-width:1281px)').matches,selT=S.sel||(wide&&list[0]?list[0].t:null);
   const rc=s=>ROLEC[s.role]||'var(--mute)';
@@ -331,7 +445,55 @@ function renderHoldings(M){
   det.classList.toggle('open',!wide&&!!S.sel);$('shade').classList.toggle('open',!wide&&!!S.sel);
 }
 
-function renderAllocation(M){
+function fiEmptyMsg(){
+  const fis=S.sheets.filter(x=>kindOf(x)==='fi');
+  if(!fis.length)return bannerHtml('Connect a fixed-income sheet (Holdings and Transactions tabs) to see your sukuk and sanchayapatra here.','<a class="btn pri" href="#settings">Connect a sheet</a>');
+  if(fis.some(x=>(S.data[x.id]||{}).loading))return bannerHtml('Loading your fixed-income sheet…');
+  if(!fis.some(x=>parsedFI(x)))return bannerHtml('Your fixed-income sheet hasn’t loaded yet. Sign in or sync to load it.');
+  const s=curSheet();
+  return bannerHtml('No fixed income held by <b>'+esc(ownerOf(s))+'</b>. Holder names in the fixed-income sheet are matched to the owner name of each stock sheet, which you can change in Sheets &amp; settings.','<a class="btn" href="#settings">Open settings</a>');
+}
+const FTAG={buy:['buyBg','buyInk'],coupon:['upbg','up'],back:['sellBg','sellInk']};
+function renderFixed(F){
+  $('fiBody').style.display=F?'flex':'none';$('fiEmpty').innerHTML=F?'':fiEmptyMsg();
+  if(!F){$('h-fi').textContent='Fixed income';$('fiKicker').textContent='Sukuk and sanchayapatra';return}
+  const T=F.T,many=F.holders.length>1,today=F.today;
+  $('h-fi').textContent=T.xirr==null?'Fixed income':'Fixed income is returning '+T.xirr.toFixed(2)+'% a year';
+  $('fiKicker').textContent=[F.active.length+' held',F.closed.length?F.closed.length+' closed':'',many?F.holders.join(' & '):F.holders[0]].filter(Boolean).join(' · ');
+  $('fOut').textContent=tk(T.out);$('fOutSub').textContent=Object.entries(T.byType).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+tk(v)).join(' · ')||'Nothing held right now';
+  $('fCpn').textContent=tk(T.ret);$('fCpnSub').textContent='After '+tk(T.tax)+' tax · '+(T.incp==null?'—':T.incp.toFixed(1)+'% of invested');
+  $('fX').textContent=T.xirr==null?'—':pc(T.xirr);
+  $('fInv').textContent=tk(T.inv);$('fInvSub').textContent=T.back?tk(T.back)+' principal paid back':'No principal paid back yet';
+  $('fTable').classList.toggle('one',!many);
+  $('fHead').innerHTML='<span>Holding</span><span class="fhd">Holder</span><span class="hx">Type</span><span class="r">Rate</span><span class="r">Matures</span><span class="r">Still held</span><span class="r">Coupons</span><span class="r">XIRR</span>';
+  $('fRows').innerHTML=F.active.length?F.active.map(r=>{const lf=left(r.mat,today);return'<div class="hr num">'+
+    '<span><span class="fn">'+esc(r.name)+'</span><small>'+esc(r.id)+(many?' · '+esc(r.holder):'')+'</small><small class="hm">'+esc(r.type)+' · '+rateTxt(r.rate)+' · matures '+mLabel(r.mat)+(lf?' ('+lf+')':'')+'</small></span>'+
+    '<span class="hd fhd"><span class="dot" style="background:'+esc(r.color)+'"></span> '+esc(r.holder)+'</span>'+
+    '<span class="hd hx">'+esc(r.type)+'</span><span class="r hd">'+rateTxt(r.rate)+'</span>'+
+    '<span class="r hd">'+mLabel(r.mat)+'<small>'+esc(lf)+'</small></span>'+
+    '<span class="r hd" style="font-weight:600">'+tk(r.out)+'</span>'+
+    (r.cpn>0.005?'<span class="r hd up">'+tk(r.cpn)+'<small>'+r.incp.toFixed(1)+'% so far</small></span>':'<span class="r hd mute">—<small>none yet</small></span>')+
+    '<span class="r hd">'+(r.xirr==null?'—':pc(r.xirr))+'</span>'+
+    '<span class="r hm" style="font-weight:600">'+tk(r.out)+'<small class="up" style="font-weight:600">'+(r.xirr==null?'':'XIRR '+pc(r.xirr).replace('+',''))+'</small></span></div>'}).join(''):'<div class="empty">Nothing held right now.</div>';
+  const ao=F.active.reduce((a,r)=>({out:a.out+r.out,cpn:a.cpn+r.cpn}),{out:0,cpn:0});
+  $('fTot').innerHTML='<span>Total held</span><span class="hd fhd"></span><span class="hd hx"></span><span class="hd"></span><span class="hd"></span><span class="r hd">'+tk(ao.out)+'</span><span class="r hd up">'+tk(ao.cpn)+'</span><span class="hd"></span><span class="r hm">'+tk(ao.out)+'</span>';
+  $('fClosedCard').style.display=F.closed.length?'':'none';
+  $('fClosed').innerHTML=F.closed.map(r=>'<div class="tx num" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="fn">'+esc(r.name)+'</span><small class="mute" style="display:block;font-size:12px">'+esc(r.id)+(many?' · '+esc(r.holder):'')+' · '+tk(r.inv)+' in, '+tk(r.back)+' back'+(r.ended?' · closed '+dLabel(r.ended):'')+'</small></span><b class="up" style="text-align:right">+'+tk(r.ret)+'<small style="display:block;font-size:12px;font-weight:600">'+(r.xirr==null?'':'XIRR '+pc(r.xirr).replace('+',''))+'</small></b></div>').join('');
+  const tx=F.tx.slice(0,10);
+  $('fTx').innerHTML=tx.length?tx.map(x=>{const c=FTAG[x.kind],out=x.kind==='buy';return'<div class="tx num"><span class="tag" style="background:var(--'+c[0]+');color:var(--'+c[1]+')">'+esc((x.type||x.kind).toUpperCase())+'</span><span><span class="fn">'+(many?'<span class="dot" style="background:'+esc(x.color)+';margin-right:6px"></span>':'')+esc(x.name)+'</span><small class="mute" style="display:block;font-size:12px">'+dLabel(x.d)+(x.tax?' · tax '+tk(x.tax):'')+(x.note?' · '+esc(x.note):'')+'</small></span><b style="text-align:right" class="'+(x.kind==='coupon'?'up':'')+'">'+(out?'−':'+')+tk(x.net)+'</b></div>'}).join(''):'<div class="empty">No transactions yet.</div>';
+}
+
+function renderAllocation(M,F){
+  const G=grand(M,F);
+  $('alKicker').textContent=F?'What you hold, by value':'Actual weight vs the Ideal column';
+  $('assetCard').style.display=F?'flex':'none';$('alStock').style.display=G.stocks?'':'none';$('roleH').textContent=F?'Stocks by role':'By role';
+  if(F){
+    const parts=[...(G.stocks?[['Stocks',M.T.mv]]:[]),...Object.entries(F.T.byType).sort((a,b)=>b[1]-a[1])].filter(x=>x[1]>0),tot=G.value||1;
+    $('assetBar').innerHTML=parts.map(([k,v],i)=>'<i style="width:'+(v/tot*100).toFixed(2)+'%;background:'+ASSETC[i%ASSETC.length]+'" title="'+esc(k)+'"></i>').join('');
+    $('assetRows').innerHTML=parts.map(([k,v],i)=>'<div class="arow num"><span><span class="dot" style="background:'+ASSETC[i%ASSETC.length]+'"></span> '+esc(k)+'</span><span>'+tk(v)+'</span><b>'+(v/tot*100).toFixed(1)+'%</b></div>').join('')+
+      '<div class="arow num" style="font-weight:700;border-top:1px solid var(--line);padding-top:10px"><span>Total value</span><span>'+tk(G.value)+'</span><b>100%</b></div>';
+  }
+  if(!G.stocks)return;
   const mv=M.T.mv||1,roles={};
   M.held.forEach(s=>{const r=roles[s.role]||(roles[s.role]={w:0,ideal:0});r.w+=s.mv/mv*100;r.ideal+=s.ideal||0});
   const ents=Object.entries(roles).sort((a,b)=>b[1].w-a[1].w),C=2*Math.PI*70;let acc=0;
@@ -345,39 +507,73 @@ function renderAllocation(M){
   $('secBox').innerHTML=se.map(([n,v])=>'<div style="display:flex;flex-direction:column;gap:4px"><div class="num" style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span>'+esc(n)+' <span class="mute">· '+esc(v.t.join(', '))+'</span></span><b>'+v.w.toFixed(1)+'%</b></div><div class="bar" style="height:6px"><i style="width:'+(v.w/sm*100).toFixed(1)+'%;background:var(--core)"></i></div></div>').join('');
 }
 
-function renderIncome(M,parts){
-  const T=M.T,st=M.st;
+// Income by calendar year: dividends by cash-flow date, realized gains by sale date, coupons by payment date
+function yearly(M,F){
+  const Y={},yr=d=>new Date(d*864e5).getUTCFullYear(),get=y=>Y[y]||(Y[y]={y,div:0,rg:0,cpn:0});
+  M.tx.forEach(x=>{if(/dividend/i.test(x.type))get(yr(x.cd)).div+=x.amt||0;else if(/sell/i.test(x.type))get(yr(x.cd)).rg+=x.gain||0});
+  if(F)F.tx.forEach(x=>{if(x.kind==='coupon')get(yr(x.d)).cpn+=x.net});
+  if(F)[...F.active,...F.closed].forEach(r=>{const x=r.ret-r.cpn;if(x>0.005&&r.ended!=null)get(yr(r.ended)).cpn+=x});
+  return Object.values(Y).map(r=>({...r,tot:r.div+r.rg+r.cpn})).sort((a,b)=>b.y-a.y);
+}
+function renderTrades(M){
+  const tx=M.tx.slice(0,12),multi=new Set(M.tx.map(x=>x.color)).size>1;
+  $('tradesCard').style.display=M.held.length+M.closed.length?'':'none';
+  $('txBox').innerHTML=tx.length?tx.map(x=>{const sell=/sell/i.test(x.type),div=/dividend/i.test(x.type),c=div?['upbg','up']:sell?['sellBg','sellInk']:['buyBg','buyInk'];
+    return'<div class="tx num"><span class="tag" style="background:var(--'+c[0]+');color:var(--'+c[1]+')">'+esc((div?'Dividend':x.type||'').toUpperCase())+'</span><span><span class="tk" style="font-size:14px">'+(multi?'<span class="dot" style="background:'+esc(x.color)+';margin-right:6px"></span>':'')+esc(x.t)+'</span><small class="mute" style="display:block;font-size:12px">'+dLabel(x.d)+(div?' · '+(x.qty??'')+' shares':' · '+(x.qty??'')+' @ '+tk(x.price,2))+'</small></span><span style="text-align:right"><b class="'+(div?'up':'')+'">'+(div?'+':'')+tk(x.amt)+'</b>'+(x.gain!=null&&sell?'<small class="'+cls(x.gain)+'" style="display:block;font-size:12px;font-weight:600">'+stk(x.gain)+' gain</small>':'')+'</span></div>'}).join(''):'<div class="empty">No Stock_Transaction tab, or no trades yet.</div>';
+}
+function renderIncome(M,parts,F){
+  const T=M.T,st=M.st,cpn=F?F.T.ret:0,ftax=F?F.T.tax:0;
   $('inKicker').textContent=st.since?'Since '+st.since:(parts.length>1?parts.length+' portfolios combined':'');
-  $('iNet').textContent=tk(T.div+T.rg);$('iDiv').textContent=tk(T.div);$('iDivSub').textContent='Tax paid '+tk(st.divTax);
-  $('iRg').textContent=stk(T.rg);$('iRg').className='num '+cls(T.rg);$('iFee').textContent=tk((st.fees||0)+(st.divTax||0));$('iFeeSub').textContent='Fees '+tk(st.fees)+' · dividend tax '+tk(st.divTax);
+  $('iNet').textContent=tk(T.div+T.rg+cpn);$('iNetSub').textContent=F?'dividends + realized gains + coupons':'dividends + realized gains';
+  $('iDiv').textContent=tk(T.div);$('iDivSub').textContent='Tax paid '+tk(st.divTax);
+  $('iCpnCard').style.display=F?'':'none';$('iKpis').classList.toggle('k5',!!F);if(F){$('iCpn').textContent=tk(cpn);$('iCpnSub').textContent='Fixed income, after '+tk(ftax)+' tax'}
+  $('iRg').textContent=stk(T.rg);$('iRg').className='num '+cls(T.rg);$('iFee').textContent=tk((st.fees||0)+(st.divTax||0)+ftax);$('iFeeSub').textContent='Fees '+tk(st.fees)+' · dividend tax '+tk(st.divTax)+(F?' · coupon tax '+tk(ftax):'');
   $('divSeg').innerHTML=[['amt','Amount'],['yld','Yield']].map(([k,l])=>'<button data-div="'+k+'" aria-pressed="'+(S.divMode===k)+'">'+l+'</button>').join('');
   const y=S.divMode==='yld';
   const rows=[...M.held.map(s=>({...s,held:1})),...M.closed.map(s=>({...s,held:0}))].filter(s=>s.div>0).sort((a,b)=>y?(b.divp||0)-(a.divp||0):b.div-a.div);
   const mx=Math.max(...rows.map(s=>y?(s.divp||0):s.div),1e-9);
   $('divBox').innerHTML=rows.length?rows.map(s=>'<div class="dv num"><span class="tk" style="font-size:13px;'+(s.held?'':'color:var(--mute)')+'">'+esc(s.t)+'</span><div class="bar" style="height:10px"><i style="width:'+((y?(s.divp||0):s.div)/mx*100).toFixed(1)+'%;background:var(--up);'+(s.held?'':'opacity:.4')+'"></i></div><span style="text-align:right;font-weight:600">'+(y?(s.divp==null?'—':s.divp.toFixed(2)+'%'):tk(s.div))+'</span></div>').join(''):'<div class="empty">No dividends recorded yet.</div>';
-  const tx=M.tx.slice(0,12),multi=parts.length>1;
-  $('txBox').innerHTML=tx.length?tx.map(x=>{const sell=/sell/i.test(x.type);return'<div class="tx num"><span class="tag" style="background:var(--'+(sell?'sell':'buy')+'Bg);color:var(--'+(sell?'sell':'buy')+'Ink)">'+esc((x.type||'').toUpperCase())+'</span><span><span class="tk" style="font-size:14px">'+(multi?'<span class="dot" style="background:'+esc(x.color)+';margin-right:6px"></span>':'')+esc(x.t)+'</span><small class="mute" style="display:block;font-size:12px">'+dLabel(x.d)+' · '+(x.qty??'')+' @ '+tk(x.price,2)+'</small></span><span style="text-align:right"><b>'+tk(x.amt)+'</b>'+(x.gain!=null&&sell?'<small class="'+cls(x.gain)+'" style="display:block;font-size:12px;font-weight:600">'+stk(x.gain)+' gain</small>':'')+'</span></div>'}).join(''):'<div class="empty">No Stock_Transaction tab, or no trades yet.</div>';
+  const Yr=yearly(M,F),cols=[...(M.held.length+M.closed.length?[['div','Dividends'],['rg','Gains']]:[]),...(F?[['cpn','Coupons']]:[])],now=new Date().getFullYear();
+  const cell=(v,c)=>'<span class="r '+(c||'')+'">'+(v<0?'−':'')+tk(v)+'</span>';
+  $('yrBox').style.setProperty('--yc',cols.length);
+  if(!Yr.length){$('yrBox').innerHTML='<div class="empty">No income recorded yet.</div>';return}
+  const sum=k=>Yr.reduce((a,r)=>a+r[k],0),n=Yr.length,ymx=Math.max(...Yr.map(r=>r.tot),1e-9);
+  $('yrBox').innerHTML='<div class="yr yh"><span>Year</span>'+cols.map(c=>'<span class="r">'+c[1]+'</span>').join('')+'<span class="r">Total</span></div>'+
+    Yr.map(r=>'<div class="yr num"><span><b>'+r.y+'</b>'+(r.y===now?'<small>so far</small>':'')+'</span>'+cols.map(c=>cell(r[c[0]],r[c[0]]<0?'down':'')).join('')+'<span class="r"><b>'+(r.tot<0?'−':'')+tk(r.tot)+'</b><i class="ybar" style="width:'+Math.max(0,r.tot/ymx*100).toFixed(1)+'%"></i></span></div>').join('')+
+    '<div class="yr num yavg"><span><b>Average</b><small>per year, '+n+' year'+(n>1?'s':'')+'</small></span>'+cols.map(c=>cell(sum(c[0])/n)).join('')+'<span class="r"><b>'+tk(sum('tot')/n)+'</b></span></div>';
 }
 
 function renderSettings(){
   $('connTitle').textContent=S.sheets.length?'Connect another sheet':'Connect your portfolio sheet';
-  $('pfList').innerHTML=S.sheets.length?S.sheets.map(s=>{const d=S.data[s.id]||{},p=parsed(s);
-    return'<div class="pf"><span class="dot" style="width:12px;height:12px;background:'+esc(s.color)+'"></span><span style="flex:1 1 160px"><b>'+esc(s.name)+'</b><small class="mute" style="display:block;font-size:12px">'+(p?p.pf.held.length+' stocks · '+tk(p.pf.T.mv)+(d.at?' · synced '+esc(when(d.at)):''):d.err?esc(errText(d.err)):d.loading?'Loading…':'Not loaded yet')+'</small></span>'+
+  const ownerHelp='<span class="mute" style="font-weight:400"> · matched to the Holder column of your fixed-income sheet</span>';
+  $('pfList').innerHTML=S.sheets.length?S.sheets.map(s=>{const d=S.data[s.id]||{},fi=kindOf(s)==='fi';
+    if(S.edit===s.id)return'<div class="pf edit"><label for="ed-name">Name shown in the app</label><input class="field" id="ed-name" value="'+esc(s.name)+'" autocomplete="off" maxlength="60">'+
+      (fi?'':'<label for="ed-owner">Owner'+ownerHelp+'</label><input class="field" id="ed-owner" value="'+esc(ownerOf(s))+'" autocomplete="off" maxlength="40">')+
+      '<label class="ck"><input type="checkbox" id="ed-combine" '+(s.combine!==false?'checked':'')+'>Include in the combined view</label>'+
+      '<span style="display:flex;gap:8px"><button class="btn pri sm" data-act="saveEdit">Save</button><button class="btn sm" data-act="cancelEdit">Cancel</button></span></div>';
+    let info=null;
+    if(fi){const F=fiFor([s],null);if(F)info=F.active.length+' held · '+tk(F.T.out)+' · '+F.holders.join(', ')}
+    else{const p=parsed(s);if(p)info=p.pf.held.length+' stocks · '+tk(p.pf.T.mv)}
+    return'<div class="pf"><span class="dot" style="width:12px;height:12px;background:'+esc(s.color)+'"></span><span style="flex:1 1 160px"><b>'+esc(s.name)+'</b><small class="mute" style="display:block;font-size:12px">'+(fi?'Fixed income':'Stocks · owner '+esc(ownerOf(s)))+'</small><small class="mute" style="display:block;font-size:12px">'+(info?esc(info)+(d.at?' · synced '+esc(when(d.at)):''):d.err?esc(errText(d.err)):d.loading?'Loading…':'Not loaded yet')+'</small></span>'+
+    '<button class="btn sm" data-edit="'+esc(s.id)+'">Edit</button>'+
     '<a class="btn sm" href="https://docs.google.com/spreadsheets/d/'+encodeURIComponent(s.id)+'" target="_blank" rel="noopener">Open ↗</a>'+
-    '<button class="btn sm" data-remove="'+esc(s.id)+'">Remove</button></div>'}).join(''):'<p class="mute" style="margin:8px 0 0">No sheets yet. Paste your portfolio sheet’s link to connect it.</p>';
+    '<button class="btn sm" data-remove="'+esc(s.id)+'">Remove</button></div>'}).join(''):'<p class="mute" style="margin:8px 0 0">No sheets yet. Paste a sheet’s link to connect it.</p>';
   const c=S.conn,o=$('connOut');
   if(!c)o.innerHTML='';
   else if(c.state==='checking')o.innerHTML='<p class="mute" style="margin:0">Checking the sheet…</p>';
   else if(c.state==='error')o.innerHTML=bannerHtml(esc(c.msg));
-  else if(c.state==='done')o.innerHTML=bannerHtml('<b>'+esc(c.name)+'</b> is connected.','<a class="btn pri" href="#overview" data-pick="'+esc(c.id)+'">Open it</a>');
+  else if(c.state==='done')o.innerHTML=bannerHtml('<b>'+esc(c.name)+'</b> is connected.','<a class="btn pri" href="#'+(c.kind==='fi'?'fixed':'overview')+'" data-pick="'+esc(c.kind==='fi'&&S.sheets.length>1?'all':c.id)+'">Open it</a>');
   else{
-    const ok=REQ.every(t=>c.tabs.includes(t));
-    o.innerHTML='<div class="checks">'+[...REQ,...OPT].map(t=>{const has=c.tabs.includes(t),req=REQ.includes(t);return'<div><span style="width:22px;text-align:center;font-weight:700" class="'+(has?'up':req?'down':'mute')+'">'+(has?'✓':req?'✕':'–')+'</span><span style="flex:1"><b>'+t+'</b> <span class="mute">'+(req?'required':'optional')+'</span></span><span class="mute" style="font-size:13px">'+(has?'found':'missing')+'</span></div>'}).join('')+'</div>'+
-      (ok?'<label for="pf-name" style="font-size:13px;font-weight:600">Name shown in the app</label><input class="field" id="pf-name" value="'+esc(c.name)+'" autocomplete="off" maxlength="60">'+
+    const stockOk=REQ.every(t=>c.tabs.includes(t)),fiOk=FREQ.every(t=>c.tabs.includes(t));
+    c.kind=stockOk?'stock':fiOk?'fi':null;
+    const group=(title,req,opt)=>'<div class="checks">'+(title?'<div style="border:0;font-weight:600">'+title+'</div>':'')+[...req,...opt].map(t=>{const has=c.tabs.includes(t),r=req.includes(t);return'<div><span style="width:22px;text-align:center;font-weight:700" class="'+(has?'up':r?'down':'mute')+'">'+(has?'✓':r?'✕':'–')+'</span><span style="flex:1"><b>'+t+'</b> <span class="mute">'+(r?'required':'optional')+'</span></span><span class="mute" style="font-size:13px">'+(has?'found':'missing')+'</span></div>'}).join('')+'</div>';
+    o.innerHTML=(c.kind==='stock'?'<p style="margin:0">This is a <b>stock</b> sheet.</p>'+group('',REQ,OPT):c.kind==='fi'?'<p style="margin:0">This is a <b>fixed-income</b> sheet.</p>'+group('',FREQ,[]):group('Stock sheet',REQ,OPT)+group('Fixed-income sheet',FREQ,[]))+
+      (c.kind?'<label for="pf-name" style="font-size:13px;font-weight:600">Name shown in the app</label><input class="field" id="pf-name" value="'+esc(c.name)+'" autocomplete="off" maxlength="60">'+
+        (c.kind==='stock'?'<label for="pf-owner" style="font-size:13px;font-weight:600">Owner'+ownerHelp+'</label><input class="field" id="pf-owner" value="'+esc(c.owner)+'" autocomplete="off" maxlength="40">':'<p class="mute" style="margin:0;font-size:13px">Each holding shows under the stock portfolio whose owner matches its Holder, and everything shows in All portfolios.</p>')+
         '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="font-size:13px;font-weight:600;margin-right:4px">Colour</span>'+COLORS.map(([n,h])=>'<button class="sw" type="button" data-color="'+h+'" aria-label="'+n+'" aria-pressed="'+(c.color===h)+'" style="background:'+h+'"></button>').join('')+'</div>'+
         '<label style="display:flex;align-items:center;gap:10px;font-size:14px;min-height:44px"><input type="checkbox" id="pf-combine" '+(c.combine?'checked':'')+' style="width:20px;height:20px">Include in the combined view</label>'+
         '<button class="btn pri" data-act="connect" style="align-self:flex-start">Connect sheet</button>'
-       :bannerHtml('This sheet is missing a required tab, so it can’t be connected. Tab names need to match exactly.'));
+       :bannerHtml('This sheet doesn’t match either format, so it can’t be connected. Tab names need to match exactly.'));
   }
   const cid=clientId(),fromCfg=!!(CFG.googleClientId||'').trim();
   $('acctCard').innerHTML='<h2>Google account</h2>'+
@@ -391,22 +587,23 @@ function renderSettings(){
 
 function render(){
   renderShell();
-  const {sheets,parts,M}=model();
+  const {sheets,parts,M,F}=model();
   renderBanner(sheets,M);
   if(S.view==='settings'){renderSettings();return}
   const empty=!M;
   $('ovBody').style.display=empty?'none':'';
   if(empty){
     const loading=sheets.some(s=>(S.data[s.id]||{}).loading);
-    $('h-ov').textContent=!S.sheets.length?'Your DSE portfolio, from your own sheet':loading?'Loading your sheet…':'Sign in to see your portfolio';
-    $('ovKicker').textContent='DSE portfolio';
+    $('h-ov').textContent=!S.sheets.length?'Your investments, from your own sheets':loading?'Loading your sheets…':'Sign in to see your portfolio';
+    $('ovKicker').textContent='Investment portfolio';
     if(S.view!=='overview'){location.hash='overview'}
     return;
   }
-  if(S.view==='overview')renderOverview(M,parts);
-  if(S.view==='holdings')renderHoldings(M);
-  if(S.view==='allocation')renderAllocation(M);
-  if(S.view==='income')renderIncome(M,parts);
+  if(S.view==='overview')renderOverview(M,parts,F);
+  if(S.view==='holdings'){renderHoldings(M);renderTrades(M)}
+  if(S.view==='fixed')renderFixed(F);
+  if(S.view==='allocation')renderAllocation(M,F);
+  if(S.view==='income')renderIncome(M,parts,F);
 }
 
 /* ---------------- connect a sheet ---------------- */
@@ -420,17 +617,28 @@ async function checkSheet(link){
   S.conn={state:'checking'};render();
   try{
     const md=await meta(id),used=S.sheets.map(s=>s.color);
-    S.conn={state:'review',id,tabs:md.tabs,name:md.title||'My portfolio',color:(COLORS.find(([,h])=>!used.includes(h))||COLORS[0])[1],combine:true};
+    const title=md.title||'My portfolio';
+    S.conn={state:'review',id,tabs:md.tabs,name:title,owner:title.trim().split(/\s+/)[0],color:(COLORS.find(([,h])=>!used.includes(h))||COLORS[0])[1],combine:true};
   }catch(e){S.conn={state:'error',msg:e.code==='http'&&(e.status===403||e.status===404)?'Couldn’t open that sheet. Check the link, and that it’s shared with the Google account you signed in with.':errText(e)}}
   render();
 }
 function connect(){
-  const name=($('pf-name').value||'').trim().slice(0,60)||'My portfolio';
+  if(!S.conn.kind)return;
+  const name=($('pf-name').value||'').trim().slice(0,60)||'My portfolio',fi=S.conn.kind==='fi';
   const x={id:S.conn.id,name,color:S.conn.color,combine:$('pf-combine').checked,added:Date.now()};
-  S.sheets=[...S.sheets,x];store.set('dse.sheets',S.sheets);
+  if(fi)x.kind='fi';else{const ow=(($('pf-owner')||{}).value||'').trim().slice(0,40);if(ow)x.owner=ow}
+  S.sheets=[...S.sheets,x];store.set('dse.sheets',S.sheets);clearParsed();
   if(S.sheets.length===1||!S.cur){S.cur=x.id;store.set('dse.cur',S.cur)}
-  S.conn={state:'done',id:x.id,name};$('sheet-link').value='';
+  S.conn={state:'done',id:x.id,name,kind:S.conn.kind};$('sheet-link').value='';
   loadSheet(x);
+}
+function clearParsed(){Object.values(S.data).forEach(d=>{d.parsed=null})}
+function saveEdit(){
+  const s=S.sheets.find(x=>x.id===S.edit);if(!s){S.edit=null;render();return}
+  s.name=($('ed-name').value||'').trim().slice(0,60)||s.name;
+  const ow=$('ed-owner');if(ow){const v=ow.value.trim().slice(0,40);if(v)s.owner=v;else delete s.owner}
+  s.combine=$('ed-combine').checked;
+  store.set('dse.sheets',S.sheets);S.edit=null;clearParsed();render();
 }
 function removeSheet(id){
   S.sheets=S.sheets.filter(s=>s.id!==id);store.set('dse.sheets',S.sheets);store.del('dse.cache.'+id);delete S.data[id];
@@ -439,7 +647,7 @@ function removeSheet(id){
 }
 
 /* ---------------- events ---------------- */
-function route(){const h=location.hash.slice(1);S.view=VIEWS.includes(h)?h:'overview';S.menu=false;S.sel=null;render();window.scrollTo(0,0)}
+function route(){const h=location.hash.slice(1);S.view=VIEWS.includes(h)?h:'overview';S.menu=false;S.sel=null;S.edit=null;render();window.scrollTo(0,0)}
 addEventListener('hashchange',route);
 document.addEventListener('click',e=>{
   const t=e.target.closest('button,a');if(!t)return;
@@ -461,17 +669,20 @@ document.addEventListener('click',e=>{
   if(d.sel){S.sel=d.sel;render();return}
   if(d.act==='closeDet'){S.sel=null;render();return}
   if(d.div){S.divMode=d.div;render();return}
+  if(d.edit){S.edit=d.edit;render();const f=$('ed-name');if(f)f.focus();return}
+  if(d.act==='saveEdit'){saveEdit();return}
+  if(d.act==='cancelEdit'){S.edit=null;render();return}
   if(d.remove){const s=S.sheets.find(x=>x.id===d.remove);t.outerHTML='<span style="display:flex;gap:6px"><button class="btn sm" data-confirm="'+esc(d.remove)+'">Remove '+esc(s?s.name:'')+'?</button><button class="btn sm" data-cancel="1">Keep</button></span>';return}
   if(d.confirm){removeSheet(d.confirm);return}
   if(d.cancel){render();return}
-  if(d.color&&S.conn){S.conn.color=d.color;const n=$('pf-name'),c=$('pf-combine');if(n)S.conn.name=n.value;if(c)S.conn.combine=c.checked;render();return}
+  if(d.color&&S.conn){S.conn.color=d.color;const n=$('pf-name'),c=$('pf-combine'),o=$('pf-owner');if(n)S.conn.name=n.value;if(c)S.conn.combine=c.checked;if(o)S.conn.owner=o.value;render();return}
   if(d.act==='connect'&&S.conn){connect();return}
 });
 document.addEventListener('submit',e=>{
   if(e.target.id==='connForm'){e.preventDefault();checkSheet($('sheet-link').value)}
   if(e.target.id==='cidForm'){e.preventDefault();const v=$('cid').value.trim();if(/\.apps\.googleusercontent\.com$/.test(v)){store.set('dse.clientId',v);tc=null;initGis();render()}else{S.authMsg='That doesn’t look like an OAuth client ID. It ends in .apps.googleusercontent.com.';render()}}
 });
-document.addEventListener('input',e=>{if(e.target.id==='pf-name'&&S.conn)S.conn.name=e.target.value;if(e.target.id==='pf-combine'&&S.conn)S.conn.combine=e.target.checked});
+document.addEventListener('input',e=>{if(e.target.id==='pf-name'&&S.conn)S.conn.name=e.target.value;if(e.target.id==='pf-owner'&&S.conn)S.conn.owner=e.target.value;if(e.target.id==='pf-combine'&&S.conn)S.conn.combine=e.target.checked});
 $('mshade').addEventListener('click',()=>{S.menu=false;renderShell()});
 $('shade').addEventListener('click',()=>{S.sel=null;render()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&(S.menu||S.sel)){S.menu=false;S.sel=null;render()}});

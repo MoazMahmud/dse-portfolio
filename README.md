@@ -1,6 +1,7 @@
-# DSE Portfolio
+# Investment Portfolio
 
-A personal dashboard for a Dhaka Stock Exchange portfolio that you track in Google Sheets.
+A personal dashboard for investments you track in Google Sheets: Dhaka Stock Exchange stocks
+plus fixed income (sukuk and sanchayapatra).
 It runs entirely in the browser: you sign in with Google, and the page reads your sheet with
 read-only access. No server, no database — the list of sheets, the theme and the last-synced
 numbers are stored in your browser only.
@@ -9,11 +10,12 @@ Live: https://moazmahmud.com/dse-portfolio/
 
 ## Features
 
-- Overview: market value, total return, XIRR, income, a return % chart (1M–All) and where the return comes from
-- Holdings: sortable list with role filters, a per-stock detail panel and break-even price after dividends
-- Allocation: role donut vs your Ideal weights, distance from ideal per stock, sector split
-- Income: dividends by stock (amount or yield on cost), costs, recent trades
-- Several sheets: connect more portfolio sheets with the same tabs, switch between them or see them combined
+- Overview: total value (stocks at market value plus fixed income still held), total return, XIRR, income, a stock return % chart (1M–All) and where the return comes from
+- Stocks: sortable list with role filters, a per-stock detail panel, break-even price after dividends, closed positions and recent trades
+- Fixed income: holdings still held with rate, maturity, coupons and XIRR; closed holdings; recent payments
+- Allocation: stocks vs sukuk vs sanchayapatra, role donut vs your Ideal weights, distance from ideal per stock, sector split
+- Income: dividends by stock (amount or yield on cost), costs, and income by year (dividends, realized gains, coupons) with the average per year
+- Several sheets: connect more stock sheets and a fixed-income sheet, switch between owners or see everything combined
 - Light, dark or automatic theme; works on phones (installable as an app) and desktops
 
 ## Sheet format
@@ -25,7 +27,22 @@ Each portfolio is one Google Sheet. Columns are found by their header names, so 
 | `Portfolio` | required | One row per stock: Stock, Role, Company, Sector, Quantity, Cost, %Market, Ideal, Avg Cost, Price, Market Value, Unrealized Gain, Realized Gain, Dividend, Dividend %, Adjusted Cost, Adjusted Rate, ROI, ROI %, XIRR. A row whose Stock is a number and whose Role is empty is read as the totals row. |
 | `Statistics` | required | Label/value rows: Net Deposit, Tax on Dividend, Fees, Investment Date, Years, … (CAGR) |
 | `ROI_History` | optional | Date and ROI % columns for the return chart |
-| `Stock_Transaction` | optional | Record Date, Stock, Type, Quantity, Price, Net Amount, Gain. The top 40 rows are read, so keep the newest trades at the top. |
+| `Stock_Transaction` | optional | Record Date, Cashflow Date, Stock, Type (Buy, Sell, Cash Dividend), Quantity, Price, Net Amount, Gain. Used for recent trades and income by year. |
+
+Each stock sheet has an **owner** (by default the first word of its name, such as "Moaz"), which you can change in **Sheets & settings**.
+
+### Fixed-income sheet
+
+One Google Sheet for all fixed income, read with raw values so dates and percentages work whatever their display format.
+
+| Tab | Needed | Used for |
+| --- | --- | --- |
+| `Holdings` | required | One row per instrument: ID, Holder, Type (Sukuk, Sanchayapatra, …), Name, Purchase Date, Maturity Date, Rate %. Any formula columns after these are ignored; a row with no Holder (the totals row) is skipped. |
+| `Transactions` | required | Date, ID, Type (Buy, Coupon, Maturity, Encash), Gross, Tax, Notes. |
+
+The app works out the rest from Transactions: a Buy is money out; coupons, maturity and encashment are money in.
+Outstanding = bought − principal returned, so a matured or encashed holding counts as closed and adds nothing to the total value.
+XIRR counts what is still held at face value today. Each holding shows under the stock portfolio whose owner matches its Holder, and everything shows under All portfolios.
 
 ## One-time Google setup
 

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>DSE Portfolio</title>
-<meta name="description" content="Personal Dhaka Stock Exchange portfolio dashboard that reads from your own Google Sheets.">
+<title>Investment Portfolio</title>
+<meta name="description" content="Personal investment dashboard for DSE stocks, sukuk and sanchayapatra, read from your own Google Sheets.">
 <meta name="theme-color" content="#F4F3EF">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -13,18 +13,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=2">
+<link rel="stylesheet" href="styles.css?v=3">
 <script src="config.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="window.dseGisLoaded&&window.dseGisLoaded()"></script>
 </head>
 <body>
 <div class="app">
 <aside class="side">
-  <div class="brand"><img src="icon.svg" width="30" height="30" alt=""><span class="lbl">DSE Portfolio</span><button class="cbtn" id="collapse" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg></button></div>
+  <div class="brand"><img src="icon.svg" width="30" height="30" alt=""><span class="lbl">Investment Portfolio</span><button class="cbtn" id="collapse" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg></button></div>
   <button class="pick" id="pickD" aria-haspopup="dialog" title="Choose portfolio"><span class="dot" id="pickDotD"></span><span class="lbl" style="flex:1"><small>Portfolio</small><b id="pickNameD">No sheet yet</b></span><svg class="lbl" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
   <nav class="nav" id="navD" aria-label="Sections">
     <a href="#overview" data-v="overview" title="Overview"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg><span class="lbl">Overview</span></a>
-    <a href="#holdings" data-v="holdings" title="Holdings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg><span class="lbl">Holdings</span></a>
+    <a href="#holdings" data-v="holdings" title="Stocks"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg><span class="lbl">Stocks</span></a>
+    <a href="#fixed" data-v="fixed" title="Fixed income" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5"/><line x1="5" y1="10" x2="5" y2="17"/><line x1="10" y1="10" x2="10" y2="17"/><line x1="14" y1="10" x2="14" y2="17"/><line x1="19" y1="10" x2="19" y2="17"/><line x1="3" y1="20" x2="21" y2="20"/></svg><span class="lbl">Fixed income</span></a>
     <a href="#allocation" data-v="allocation" title="Allocation"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg><span class="lbl">Allocation</span></a>
     <a href="#income" data-v="income" title="Income"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg><span class="lbl">Income</span></a>
     <a href="#settings" data-v="settings" title="Sheets &amp; settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="lbl">Sheets &amp; settings</span></a>
@@ -46,17 +47,17 @@
 <div id="banner"></div>
 
 <section class="view" id="v-overview" aria-labelledby="h-ov">
-  <div class="head"><div><div class="kicker" id="ovKicker">DSE portfolio</div><h1 id="h-ov">Your portfolio</h1></div></div>
+  <div class="head"><div><div class="kicker" id="ovKicker">Investment portfolio</div><h1 id="h-ov">Your portfolio</h1></div></div>
   <div id="ovBody">
   <div class="kpis">
-    <div class="card kpi"><span>Market value</span><b class="num" id="kMv">—</b><span class="num" id="kMvSub"></span></div>
+    <div class="card kpi"><span id="kMvL">Market value</span><b class="num" id="kMv">—</b><span class="num" id="kMvSub"></span></div>
     <div class="card kpi"><span>Total return</span><b class="num" id="kRoi">—</b><span class="num" id="kRoiSub"></span></div>
     <div class="card kpi"><span>XIRR</span><b class="num" id="kX">—</b><span class="num" id="kXSub"></span></div>
     <div class="card kpi"><span>Income received</span><b class="num" id="kInc">—</b><span class="num" id="kIncSub"></span></div>
   </div>
   <div class="row" style="margin-top:16px">
-    <section class="card" style="flex:2 1 520px;display:flex;flex-direction:column;gap:12px">
-      <div class="between"><div><h2>Total return %</h2><span class="num" id="chDelta" style="font-size:13px;font-weight:600"></span></div><div class="seg" id="ranges"></div></div>
+    <section class="card" id="chCard" style="flex:2 1 520px;display:flex;flex-direction:column;gap:12px">
+      <div class="between"><div><h2 id="chTitle">Total return %</h2><span class="num" id="chDelta" style="font-size:13px;font-weight:600"></span></div><div class="seg" id="ranges"></div></div>
       <svg id="chart" role="img" aria-label="Total return percentage over time"></svg>
       <div class="num mute" id="chAxis" style="display:flex;justify-content:space-between;font-size:12px"></div>
       <div class="legend" id="chLegend"></div>
@@ -71,7 +72,7 @@
 </section>
 
 <section class="view" id="v-holdings" aria-labelledby="h-ho">
-  <div class="head"><div><div class="kicker num" id="hoKicker"></div><h1 id="h-ho">Holdings</h1></div></div>
+  <div class="head"><div><div class="kicker num" id="hoKicker"></div><h1 id="h-ho">Stocks</h1></div></div>
   <div class="between">
     <div class="chips" id="roleChips"></div>
     <div class="mute" style="display:flex;align-items:center;gap:8px;font-size:13px">Sort<span class="seg" id="sortSeg"></span></div>
@@ -80,16 +81,36 @@
     <div style="display:flex;flex-direction:column;gap:16px">
       <div class="card hl"><div class="hh" id="hHead"></div><div id="hRows"></div><div class="hr num" id="hTot" style="font-weight:700;border:0"></div></div>
       <div class="card" id="closedCard"><h2 style="font-size:17px;margin-bottom:6px">Closed positions</h2><div id="closed"></div></div>
+      <div class="card" id="tradesCard"><h2 style="font-size:17px;margin-bottom:6px">Recent trades</h2><div id="txBox"></div></div>
     </div>
     <div class="shade" id="shade"></div>
     <aside class="card det" id="det" aria-live="polite"></aside>
   </div>
 </section>
 
+<section class="view" id="v-fixed" aria-labelledby="h-fi">
+  <div class="head"><div><div class="kicker num" id="fiKicker">Sukuk and sanchayapatra</div><h1 id="h-fi">Fixed income</h1></div></div>
+  <div id="fiEmpty"></div>
+  <div id="fiBody" style="display:flex;flex-direction:column;gap:16px">
+  <div class="kpis">
+    <div class="card kpi"><span>Still held</span><b class="num" id="fOut">—</b><span class="num" id="fOutSub"></span></div>
+    <div class="card kpi"><span>Coupons received</span><b class="num up" id="fCpn">—</b><span class="num" id="fCpnSub"></span></div>
+    <div class="card kpi"><span>XIRR</span><b class="num" id="fX">—</b><span>Includes closed holdings</span></div>
+    <div class="card kpi"><span>Invested in total</span><b class="num" id="fInv">—</b><span class="num" id="fInvSub"></span></div>
+  </div>
+  <div class="card hl fi" id="fTable"><div class="hh" id="fHead"></div><div id="fRows"></div><div class="hr num" id="fTot" style="font-weight:700;border:0"></div></div>
+  <div class="row" style="align-items:flex-start">
+    <section class="card" id="fClosedCard" style="flex:1 1 360px"><h2 style="font-size:17px;margin-bottom:6px">Closed</h2><div id="fClosed"></div></section>
+    <section class="card" style="flex:1.3 1 420px;display:flex;flex-direction:column"><h2 style="font-size:17px;margin-bottom:6px">Recent activity</h2><div id="fTx"></div></section>
+  </div>
+  </div>
+</section>
+
 <section class="view" id="v-allocation" aria-labelledby="h-al">
-  <div class="head"><div><div class="kicker">Actual weight vs the Ideal column</div><h1 id="h-al">Allocation</h1></div></div>
-  <div class="row">
-    <section class="card" style="flex:1 1 320px;display:flex;flex-direction:column;gap:16px"><h2>By role</h2><div class="alloc" id="roleBox"></div></section>
+  <div class="head"><div><div class="kicker" id="alKicker">Actual weight vs the Ideal column</div><h1 id="h-al">Allocation</h1></div></div>
+  <section class="card" id="assetCard" style="display:flex;flex-direction:column;gap:14px"><h2>Stocks and fixed income</h2><div class="abar" id="assetBar"></div><div id="assetRows" style="display:flex;flex-direction:column;gap:8px"></div><span class="mute" style="font-size:12px">Stocks at market value; fixed income still held, at face value.</span></section>
+  <div class="row" id="alStock">
+    <section class="card" style="flex:1 1 320px;display:flex;flex-direction:column;gap:16px"><h2 id="roleH">By role</h2><div class="alloc" id="roleBox"></div></section>
     <section class="card" style="flex:1.3 1 380px;display:flex;flex-direction:column;gap:11px"><div class="between"><h2>Distance from ideal weight</h2><span class="mute" style="font-size:12px">below ◂ ▸ above</span></div><div id="driftBox" style="display:flex;flex-direction:column;gap:10px"></div></section>
     <section class="card" style="flex:1 1 300px;display:flex;flex-direction:column;gap:12px"><h2>By sector</h2><div id="secBox" style="display:flex;flex-direction:column;gap:11px"></div></section>
   </div>
@@ -97,9 +118,10 @@
 
 <section class="view" id="v-income" aria-labelledby="h-in">
   <div class="head"><div><div class="kicker" id="inKicker"></div><h1 id="h-in">Income</h1></div></div>
-  <div class="kpis">
-    <div class="card kpi"><span>Net income</span><b class="num" id="iNet">—</b><span>dividends + realized gains</span></div>
+  <div class="kpis" id="iKpis">
+    <div class="card kpi"><span>Net income</span><b class="num" id="iNet">—</b><span id="iNetSub">dividends + realized gains</span></div>
     <div class="card kpi"><span>Dividends, net of tax</span><b class="num up" id="iDiv">—</b><span class="num" id="iDivSub"></span></div>
+    <div class="card kpi" id="iCpnCard"><span>Coupons, net of tax</span><b class="num up" id="iCpn">—</b><span class="num" id="iCpnSub"></span></div>
     <div class="card kpi"><span>Realized gains</span><b class="num" id="iRg">—</b><span>from shares you sold</span></div>
     <div class="card kpi"><span>Costs</span><b class="num" id="iFee">—</b><span class="num" id="iFeeSub"></span></div>
   </div>
@@ -109,15 +131,16 @@
       <div id="divBox" style="display:flex;flex-direction:column;gap:10px"></div>
       <span class="mute" style="font-size:12px">Lighter bars are stocks you have sold.</span>
     </section>
-    <section class="card" style="flex:1 1 420px;display:flex;flex-direction:column">
-      <h2 style="margin-bottom:8px">Recent trades</h2>
-      <div id="txBox"></div>
+    <section class="card" style="flex:1 1 420px;display:flex;flex-direction:column;gap:6px">
+      <h2>Income by year</h2>
+      <div id="yrBox"></div>
+      <span class="mute" style="font-size:12px">Dividends and coupons after tax, counted in the year they were paid; gains in the year you sold.</span>
     </section>
   </div>
 </section>
 
 <section class="view" id="v-settings" aria-labelledby="h-st">
-  <div class="head"><div><div class="kicker">Each portfolio is one Google Sheet. The app only reads them.</div><h1 id="h-st">Sheets &amp; settings</h1></div></div>
+  <div class="head"><div><div class="kicker">Each portfolio is one Google Sheet: stocks, or fixed income. The app only reads them.</div><h1 id="h-st">Sheets &amp; settings</h1></div></div>
   <div class="row">
     <section class="card" style="flex:1 1 360px;display:flex;flex-direction:column;gap:6px"><h2>Your portfolios</h2><div id="pfList"></div></section>
     <section class="card" style="flex:1.2 1 400px;display:flex;flex-direction:column;gap:14px">
@@ -128,7 +151,7 @@
         <button class="btn pri" type="submit" style="align-self:flex-start">Check this sheet</button>
       </form>
       <div id="connOut" style="display:flex;flex-direction:column;gap:12px"></div>
-      <p class="mute" style="margin:0;font-size:13px">The sheet needs Portfolio and Statistics tabs; ROI_History and Stock_Transaction are optional. Starting a new portfolio? Make a copy of an existing sheet (File → Make a copy), clear its rows, then paste the copy’s link here.</p>
+      <p class="mute" style="margin:0;font-size:13px">A stock sheet needs Portfolio and Statistics tabs (ROI_History and Stock_Transaction are optional). A fixed-income sheet needs Holdings and Transactions tabs. Starting a new one? Make a copy of an existing sheet (File → Make a copy), clear its rows, then paste the copy’s link here.</p>
     </section>
   </div>
   <div class="row">
@@ -145,7 +168,8 @@
 
 <nav class="tabs" id="navM" aria-label="Sections">
   <a href="#overview" data-v="overview"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>Overview</a>
-  <a href="#holdings" data-v="holdings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>Holdings</a>
+  <a href="#holdings" data-v="holdings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>Stocks</a>
+  <a href="#fixed" data-v="fixed" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5"/><line x1="5" y1="10" x2="5" y2="17"/><line x1="10" y1="10" x2="10" y2="17"/><line x1="14" y1="10" x2="14" y2="17"/><line x1="19" y1="10" x2="19" y2="17"/><line x1="3" y1="20" x2="21" y2="20"/></svg>Fixed income</a>
   <a href="#allocation" data-v="allocation"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Allocation</a>
   <a href="#income" data-v="income"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>Income</a>
 </nav>
@@ -153,6 +177,6 @@
 <div class="mshade" id="mshade"></div>
 <div class="menu" id="menu" role="dialog" aria-label="Choose portfolio"></div>
 
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
