@@ -107,7 +107,7 @@ const store={get(k,f){try{const v=localStorage.getItem(k);return v==null?f:JSON.
 
 const S={sheets:store.get('dse.sheets',[]),cur:store.get('dse.cur',null),view:'overview',range:store.get('dse.range','1Y'),
   filter:'All',sort:'mv',dir:-1,sel:null,divMode:'amt',data:{},menu:false,conn:null,
-  token:store.get('dse.token',null),authMsg:null,theme:store.get('dse.theme','auto')};
+  token:store.get('dse.token',null),authMsg:null,theme:store.get('dse.theme','auto'),mini:store.get('dse.mini',false)};
 S.sheets.forEach(s=>{const c=store.get('dse.cache.'+s.id,null);if(c)S.data[s.id]={...c}});
 
 /* ---------------- theme ---------------- */
@@ -117,6 +117,8 @@ function applyTheme(){
   if(m==='light'||m==='dark')root.dataset.theme=m;else root.removeAttribute('data-theme');
   const dark=m==='dark'||(m==='auto'&&darkMq.matches);
   document.querySelector('meta[name=theme-color]').content=dark?'#0F1115':'#F4F3EF';
+  const tc=$('themeCycle'),ico={light:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',dark:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',auto:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'};
+  if(tc){tc.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'+ico[m]+'</svg>';tc.title='Theme: '+m[0].toUpperCase()+m.slice(1)+' (click to change)';tc.setAttribute('aria-label',tc.title)}
   document.querySelectorAll('.themeSeg').forEach(el=>{el.innerHTML=[['light','Light'],['dark','Dark'],['auto','Auto']].map(([k,l])=>'<button type="button" data-theme="'+k+'" aria-pressed="'+(S.theme===k)+'">'+l+'</button>').join('')});
 }
 darkMq.addEventListener?.('change',applyTheme);
@@ -242,7 +244,9 @@ function renderShell(){
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+S.view));
   const at=Math.max(0,...curSheets().map(x=>(S.data[x.id]||{}).at||0));
   $('syncInfoD').textContent=syncing?'Syncing…':at?'Synced '+when(at):'Not synced yet';
-  $('syncD').textContent=hasToken()?'Sync now':'Sign in with Google';
+  $('syncLbl').textContent=hasToken()?'Sync now':'Sign in with Google';$('syncD').title=syncing?'Syncing…':$('syncLbl').textContent+(at?' · last synced '+when(at):'');
+  document.querySelector('.app').classList.toggle('mini',!!S.mini);
+  const cb=$('collapse');cb.setAttribute('aria-expanded',String(!S.mini));cb.title=cb.ariaLabel=S.mini?'Expand sidebar':'Collapse sidebar';cb.setAttribute('aria-label',cb.title);
   applyTheme();
 }
 
@@ -440,7 +444,9 @@ addEventListener('hashchange',route);
 document.addEventListener('click',e=>{
   const t=e.target.closest('button,a');if(!t)return;
   const d=t.dataset;
-  if(t.id==='pickD'||t.id==='pickM'){S.menu=!S.menu;if(t.id==='pickD'){const r=t.getBoundingClientRect();$('menu').style.top=(r.bottom+8)+'px'}renderShell();return}
+  if(t.id==='pickD'||t.id==='pickM'){S.menu=!S.menu;if(t.id==='pickD'){const r=t.getBoundingClientRect();$('menu').style.top=(r.bottom+8)+'px';$('menu').style.left=r.left+'px'}else{$('menu').style.left=$('menu').style.top=''}renderShell();return}
+  if(t.id==='collapse'){S.mini=!S.mini;store.set('dse.mini',S.mini);S.menu=false;renderShell();return}
+  if(t.id==='themeCycle'){S.theme={light:'dark',dark:'auto',auto:'light'}[S.theme]||'auto';store.set('dse.theme',S.theme);applyTheme();return}
   const href=t.tagName==='A'?(t.getAttribute('href')||''):'';
   if(href.startsWith('#')){e.preventDefault();if(d.pick){S.cur=d.pick;store.set('dse.cur',S.cur)}S.menu=false;S.sel=null;if(location.hash.slice(1)!==href.slice(1))location.hash=href.slice(1);else route();return}
   if(d.pick){S.cur=d.pick;store.set('dse.cur',S.cur);S.menu=false;S.sel=null;render();return}
