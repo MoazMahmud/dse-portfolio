@@ -132,12 +132,15 @@ function fiModel(parts,holders,colorOf){
   if(!rows.length)return null;
   const T={out:0,inv:0,cpn:0,tax:0,back:0,ret:0,xirr:null,byType:{}};
   rows.forEach(r=>{
-    r.out=Math.max(0,r.inv-r.back);r.ret=r.cpn+Math.max(0,r.back-r.inv);
-    r.active=r.out>0.005||(!r.tx.length&&(r.mat==null||r.mat>=today));
+    // Any Maturity or Encash row closes the holding, even when less comes back (early-encashment penalty);
+    // the shortfall, or any extra paid with the principal, counts towards its return.
+    const shut=r.tx.some(t=>t.kind==='back');
+    r.out=shut?0:Math.max(0,r.inv-r.back);r.ret=r.cpn+(shut?r.back-r.inv:0);
+    r.active=!shut&&(r.out>0.005||(!r.tx.length&&(r.mat==null||r.mat>=today)));
     r.incp=r.inv?r.cpn/r.inv*100:null;
     const f=r.tx.map(t=>({d:t.d,v:t.kind==='buy'?-t.net:t.net}));
     if(r.out>0.005)f.push({d:today,v:r.out}); // still held: counted at face value today
-    r.xirr=r.active&&r.ret<0.005?null:xirr(f);all.push(...f); // nothing paid yet (DPS, FDR): no return to show until it pays
+    r.xirr=r.active&&r.cpn<0.005?null:xirr(f);all.push(...f); // nothing paid yet (DPS, FDR): no return to show until it pays
     const bk=r.tx.filter(t=>t.kind==='back').map(t=>t.d);r.ended=r.active?null:bk.length?Math.max(...bk):r.mat;
     for(const k of['out','inv','cpn','tax','back','ret'])T[k]+=r[k];
     if(r.out>0.005)T.byType[r.type]=(T.byType[r.type]||0)+r.out;
@@ -486,7 +489,7 @@ function renderFixed(F){
   const ao=F.active.reduce((a,r)=>({out:a.out+r.out,cpn:a.cpn+r.cpn}),{out:0,cpn:0});
   $('fTot').innerHTML='<span>Total held</span><span class="hd fhd"></span><span class="hd hx"></span><span class="hd"></span><span class="hd"></span><span class="r hd">'+tk(ao.out)+'</span><span class="r hd up">'+tk(ao.cpn)+'</span><span class="hd"></span><span class="r hm">'+tk(ao.out)+'</span>';
   $('fClosedCard').style.display=F.closed.length?'':'none';
-  $('fClosed').innerHTML=F.closed.map(r=>'<div class="tx num" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="fn">'+esc(r.name)+'</span><small class="mute" style="display:block;font-size:12px">'+esc(r.id)+(many?' · '+esc(r.holder):'')+' · '+tk(r.inv)+' in, '+tk(r.back)+' back'+(r.ended?' · closed '+dLabel(r.ended):'')+'</small></span><b class="up" style="text-align:right">+'+tk(r.ret)+'<small style="display:block;font-size:12px;font-weight:600">'+(r.xirr==null?'':'XIRR '+pc(r.xirr).replace('+',''))+'</small></b></div>').join('');
+  $('fClosed').innerHTML=F.closed.map(r=>'<div class="tx num" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="fn">'+esc(r.name)+'</span><small class="mute" style="display:block;font-size:12px">'+esc(r.id)+(many?' · '+esc(r.holder):'')+' · '+tk(r.inv)+' in, '+tk(r.back)+' back'+(r.ended?' · closed '+dLabel(r.ended):'')+'</small></span><b class="'+cls(r.ret)+'" style="text-align:right">'+stk(r.ret)+'<small style="display:block;font-size:12px;font-weight:600">'+(r.xirr==null?'':'XIRR '+pc(r.xirr).replace('+',''))+'</small></b></div>').join('');
   const tx=F.tx.slice(0,10);
   $('fTx').innerHTML=tx.length?tx.map(x=>{const c=FTAG[x.kind],out=x.kind==='buy';return'<div class="tx num"><span class="tag" style="background:var(--'+c[0]+');color:var(--'+c[1]+')">'+esc((x.type||x.kind).toUpperCase())+'</span><span><span class="fn">'+(many?'<span class="dot" style="background:'+esc(x.color)+';margin-right:6px"></span>':'')+esc(x.name)+'</span><small class="mute" style="display:block;font-size:12px">'+dLabel(x.d)+(x.tax?' · tax '+tk(x.tax):'')+(x.note?' · '+esc(x.note):'')+'</small></span><b style="text-align:right" class="'+(x.kind==='coupon'?'up':'')+'">'+(out?'−':'+')+tk(x.net)+'</b></div>'}).join(''):'<div class="empty">No transactions yet.</div>';
 }
@@ -520,7 +523,7 @@ function yearly(M,F){
   const Y={},yr=d=>new Date(d*864e5).getUTCFullYear(),get=y=>Y[y]||(Y[y]={y,div:0,rg:0,cpn:0});
   M.tx.forEach(x=>{if(/dividend/i.test(x.type))get(yr(x.cd)).div+=x.amt||0;else if(/sell/i.test(x.type))get(yr(x.cd)).rg+=x.gain||0});
   if(F)F.tx.forEach(x=>{if(x.kind==='coupon')get(yr(x.d)).cpn+=x.net});
-  if(F)[...F.active,...F.closed].forEach(r=>{const x=r.ret-r.cpn;if(x>0.005&&r.ended!=null)get(yr(r.ended)).cpn+=x});
+  if(F)F.closed.forEach(r=>{const x=r.ret-r.cpn;if(Math.abs(x)>0.005&&r.ended!=null)get(yr(r.ended)).cpn+=x}); // profit paid with principal, or an encashment penalty
   return Object.values(Y).map(r=>({...r,tot:r.div+r.rg+r.cpn})).sort((a,b)=>b.y-a.y);
 }
 function renderTrades(M){

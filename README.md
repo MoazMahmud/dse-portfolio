@@ -41,7 +41,7 @@ One Google Sheet for all fixed income, read with raw values so dates and percent
 | `Transactions` | required | Date, ID, Type (Buy, Coupon, Maturity, Encash), Gross, Tax, Notes. |
 
 The app works out the rest from Transactions: a Buy is money out; coupons, maturity and encashment are money in.
-Outstanding = bought − principal returned, so a matured or encashed holding counts as closed and adds nothing to the total value.
+A Maturity or Encash row closes a holding, even when less comes back than was put in (an early-encashment penalty); the shortfall counts as a loss in its return and XIRR. Closed holdings add nothing to the total value.
 XIRR counts what is still held at face value today. Each holding shows under the stock portfolio whose owner matches its Holder, and everything shows under All portfolios.
 
 ## One-time Google setup
