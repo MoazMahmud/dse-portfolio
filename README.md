@@ -15,7 +15,7 @@ Live: https://moazmahmud.com/dse-portfolio/
 - Fixed income: holdings still held with rate, maturity, coupons and XIRR; closed holdings; recent payments
 - Allocation: stocks vs sukuk vs sanchayapatra, role donut vs your Ideal weights, distance from ideal per stock, sector split
 - Income: dividends by stock (amount or yield on cost), costs, and income by year (dividends, realized gains, coupons) with the average per year
-- Several sheets: connect more stock sheets and a fixed-income sheet, switch between owners or see everything combined
+- Several sheets: connect stock and fixed-income sheets for each person, then view All, one person, one sheet, or any combination you tick in the portfolio menu
 - Light, dark or automatic theme; works on phones (installable as an app) and desktops
 
 ## Sheet format

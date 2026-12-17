@@ -177,7 +177,7 @@ const when=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',ho
 const store={get(k,f){try{const v=localStorage.getItem(k);return v==null?f:JSON.parse(v)}catch(e){return f}},
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
-const S={sheets:store.get('dse.sheets',[]),cur:store.get('dse.cur',null),view:'overview',range:store.get('dse.range','1Y'),
+const S={sheets:store.get('dse.sheets',[]),pick:store.get('dse.pick',null),view:'overview',range:store.get('dse.range','1Y'),
   filter:'All',sort:'mv',dir:-1,sel:null,divMode:'amt',data:{},menu:false,conn:null,edit:null,
   token:store.get('dse.token',null),authMsg:null,theme:store.get('dse.theme','auto'),mini:store.get('dse.mini',false)};
 S.sheets.forEach(s=>{const c=store.get('dse.cache.'+s.id,null);if(c)S.data[s.id]={...c}});
@@ -283,8 +283,8 @@ function errText(e){
 }
 
 /* ---------------- view model ---------------- */
-/* Each stock sheet belongs to one owner, matched to the Holder column of the fixed-income sheet.
-   Picking a stock sheet shows its stocks plus that owner's fixed income; "All" shows everything. */
+/* Every sheet (stocks or fixed income) has an owner. The view shows whichever sheets are picked:
+   "All", one person's sheets, a single sheet, or any combination ticked in the picker. */
 const kindOf=s=>s&&s.kind==='fi'?'fi':'stock';
 function ownerOf(s){
   const o=String(s.owner||'').trim();if(o)return o;
@@ -293,14 +293,30 @@ function ownerOf(s){
   const owners=S.sheets.filter(x=>kindOf(x)==='stock').map(x=>ownerOf(x).toLowerCase());
   return words.find(w=>owners.includes(w.toLowerCase()))||'';
 }
-const isAll=()=>S.cur==='all'&&S.sheets.length>1;
-function curSheet(){return S.sheets.find(x=>x.id===S.cur)||S.sheets.find(x=>kindOf(x)==='stock')||S.sheets[0]}
-function curSheets(){
-  if(!S.sheets.length)return[];
-  if(isAll())return S.sheets.filter(s=>s.combine!==false);
-  const s=curSheet();
-  return kindOf(s)==='fi'?[s]:[s,...S.sheets.filter(x=>kindOf(x)==='fi')];
+const allIds=()=>S.sheets.filter(s=>s.combine!==false).map(s=>s.id);
+const isAll=()=>S.sheets.length>1&&!Array.isArray(S.pick);
+function pickIds(){
+  if(!Array.isArray(S.pick))return S.sheets.length>1?allIds():S.sheets.map(s=>s.id);
+  const p=S.pick.filter(id=>S.sheets.some(s=>s.id===id));
+  return p.length?p:S.sheets.slice(0,1).map(s=>s.id);
 }
+function setPick(p){
+  if(Array.isArray(p)){p=[...new Set(p)].filter(id=>S.sheets.some(s=>s.id===id));if(!p.length)return;const a=allIds();if(S.sheets.length>1&&a.length===p.length&&a.every(id=>p.includes(id)))p='all'}
+  S.pick=p;store.set('dse.pick',p);S.sel=null;
+}
+function curSheets(){const ids=pickIds();return S.sheets.filter(s=>ids.includes(s.id))}
+function owners(){const m=new Map();S.sheets.forEach(s=>{const o=ownerOf(s);if(o&&!m.has(o.toLowerCase()))m.set(o.toLowerCase(),o)});return[...m.values()]}
+const ownerIds=o=>S.sheets.filter(s=>ownerOf(s).toLowerCase()===String(o).toLowerCase()).map(s=>s.id);
+const sameSet=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+function pickLabel(){
+  if(isAll())return'All portfolios';
+  const sh=curSheets();if(sh.length===1)return sh[0].name;
+  const ids=sh.map(s=>s.id),o=owners().find(o=>sameSet(ownerIds(o),ids));
+  return o||sh.length+' portfolios';
+}
+// Earlier versions remembered one sheet (shown with its owner's fixed income) or "all"
+if(S.pick==null){const c=store.get('dse.cur',null),s0=S.sheets.find(x=>x.id===c);
+  S.pick=!s0?'all':S.sheets.filter(x=>x.id===c||(kindOf(s0)==='stock'&&kindOf(x)==='fi'&&ownerOf(x).toLowerCase()===ownerOf(s0).toLowerCase())).map(x=>x.id)}
 function parsed(s){
   const d=S.data[s.id];if(!d||!d.pf||kindOf(s)!=='stock')return null;
   if(!d.parsed){const pf=parsePortfolio(d.pf);d.parsed=pf&&{pf,st:parseStats(d.st),roi:parseRoi(d.roi),tx:parseTx(d.tx),name:s.name,color:s.color}}
@@ -316,8 +332,7 @@ function fiFor(sheets,holders){const fp=sheets.filter(x=>kindOf(x)==='fi').map(p
 function model(){
   const sheets=curSheets(),parts=[];
   for(const s of sheets){const p=parsed(s);if(p)parts.push(p)}
-  const one=!isAll()&&sheets[0]&&kindOf(sheets[0])==='stock'?sheets[0]:null;
-  const F=fiFor(sheets,one?new Set([ownerOf(one).toLowerCase()]):null);
+  const F=fiFor(sheets,null);
   return{sheets,parts,M:parts.length||F?merge(parts):null,F};
 }
 // Total value counts stocks at market value plus fixed income still held (at face value)
@@ -342,19 +357,25 @@ function renderBanner(sheets,M){
 }
 function pickSub(x){
   const d=S.data[x.id]||{};
-  if(kindOf(x)==='fi'){const F=fiFor([x],null);return F?F.active.length+' fixed income · '+tk(F.T.out):d.loading?'Loading…':'Not loaded yet'}
+  if(kindOf(x)==='fi'){const F=fiFor([x],null);return F?F.active.length+' fixed income held · '+tk(F.T.out):d.loading?'Loading…':'Not loaded yet'}
   const p=parsed(x);if(!p)return d.loading?'Loading…':'Not loaded yet';
-  const F=fiFor(S.sheets,new Set([ownerOf(x).toLowerCase()]));
-  return p.pf.held.length+' stocks'+(F?' · '+F.active.length+' fixed income':'')+' · '+tk(p.pf.T.mv+(F?F.T.out:0));
+  return p.pf.held.length+' stocks · '+tk(p.pf.T.mv);
 }
 function renderShell(){
-  const multi=isAll(),s=multi?null:curSheet();
-  const name=multi?'All portfolios':s?s.name:'No sheet yet';
-  const dot=multi?'conic-gradient('+S.sheets.map((x,i,a)=>x.color+' '+(i/a.length*100)+'% '+((i+1)/a.length*100)+'%').join(',')+')':s?s.color:'#888';
-  for(const k of['D','M']){$('pickName'+k).textContent=name;$('pickDot'+k).style.background=dot}
-  const items=S.sheets.map(x=>'<button data-pick="'+esc(x.id)+'" aria-pressed="'+(!multi&&s&&s.id===x.id)+'"><span class="dot" style="background:'+esc(x.color)+'"></span><span style="flex:1"><b>'+esc(x.name)+'</b><small>'+esc(pickSub(x))+'</small></span></button>');
-  if(S.sheets.length>1)items.push('<button data-pick="all" aria-pressed="'+multi+'"><span class="dot" style="background:var(--mute)"></span><span style="flex:1"><b>All portfolios</b><small>Everything combined</small></span></button>');
-  items.push('<a href="#settings"><span style="width:9px;text-align:center;font-weight:700">+</span><span><b>Connect another sheet</b><small>Stocks or fixed income</small></span></a>');
+  const all=isAll(),sel=pickIds(),cur=curSheets(),grad=a=>a.length>1?'conic-gradient('+a.map((x,i)=>x.color+' '+(i/a.length*100)+'% '+((i+1)/a.length*100)+'%').join(',')+')':a[0]?a[0].color:'#888';
+  for(const k of['D','M']){$('pickName'+k).textContent=S.sheets.length?pickLabel():'No sheet yet';$('pickDot'+k).style.background=grad(cur)}
+  const items=[];
+  if(S.sheets.length>1){
+    items.push('<button data-pickall="1" aria-pressed="'+all+'"><span class="dot" style="background:'+grad(S.sheets)+'"></span><span style="flex:1"><b>All portfolios</b><small>Everything combined</small></span></button>');
+    const ppl=owners().filter(o=>ownerIds(o).length>1);
+    if(ppl.length)items.push('<div class="mppl"><span>By person</span>'+ppl.map(o=>'<button data-owner="'+esc(o)+'" aria-pressed="'+(!all&&sameSet(ownerIds(o),sel))+'">'+esc(o)+'</button>').join('')+'</div>');
+    items.push('<div class="mhd">Or tick any combination</div>');
+  }
+  S.sheets.forEach(x=>{const on=sel.includes(x.id),box=S.sheets.length>1;
+    items.push('<div class="mrow"><button '+(box?'data-toggle="'+esc(x.id)+'" role="checkbox" aria-checked="'+on+'"':'data-only="'+esc(x.id)+'"')+'>'+(box?'<span class="ck2" aria-hidden="true">'+(on?'✓':'')+'</span>':'')+'<span class="dot" style="background:'+esc(x.color)+'"></span><span style="flex:1"><b>'+esc(x.name)+'</b><small>'+esc(pickSub(x))+'</small></span></button>'+
+      (box?'<button class="monly" data-only="'+esc(x.id)+'" aria-label="Show only '+esc(x.name)+'">Only</button>':'')+'</div>')});
+  items.push('<a href="#settings"><span style="width:20px;text-align:center;font-weight:700">+</span><span><b>Connect another sheet</b><small>Stocks or fixed income</small></span></a>');
+  if(S.sheets.length>1)items.push('<button class="mdone" data-act="closeMenu">Done</button>');
   items.push('<div class="mtheme"><span>Theme</span><div class="seg themeSeg" role="group" aria-label="Theme"></div></div>');
   $('menu').innerHTML=items.join('');
   $('menu').classList.toggle('open',S.menu);$('mshade').classList.toggle('open',S.menu);
@@ -373,7 +394,7 @@ function renderOverview(M,parts,F){
   const T=M.T,st=M.st,multi=parts.length>1,G=grand(M,F),cpn=F?F.T.ret:0;
   const comps=[['dividends',T.div],['realized gains',T.rg],['paper gains',T.ug],['fixed-income coupons',cpn]].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   $('h-ov').textContent=(G.retp>=0?'Up ':'Down ')+Math.abs(G.retp||0).toFixed(2)+'% overall'+(comps.length&&G.ret>0?', mostly from '+comps[0][0]:'');
-  $('ovKicker').textContent=[isAll()?'All portfolios':multi?parts.length+' portfolios combined':'Investment portfolio',G.stocks?M.held.length+' stocks':'',F?F.active.length+' fixed income':'',st.since?'since '+st.since:''].filter(Boolean).join(' · ');
+  $('ovKicker').textContent=[curSheets().length>1?pickLabel():'Investment portfolio',G.stocks?M.held.length+' stocks':'',F?F.active.length+' fixed income':'',st.since?'since '+st.since:''].filter(Boolean).join(' · ');
   $('kMvL').textContent=F?'Total value':'Market value';
   $('kMv').textContent=tk(G.value,F?0:2);$('kMvSub').textContent=F?(G.stocks?'Stocks '+tk(T.mv)+' · fixed income '+tk(F.T.out):'Fixed income still held'):'Cost basis '+tk(T.cost);
   $('kRoi').textContent=stk(G.ret);$('kRoi').className='num '+cls(G.ret);$('kRoiSub').textContent=pc(G.retp)+' on '+tk(G.base)+' invested';
@@ -469,8 +490,7 @@ function fiEmptyMsg(){
   if(!fis.length)return bannerHtml('Connect a fixed-income sheet (Holdings and Transactions tabs) to see your sukuk and sanchayapatra here.','<a class="btn pri" href="#settings">Connect a sheet</a>');
   if(fis.some(x=>(S.data[x.id]||{}).loading))return bannerHtml('Loading your fixed-income sheet…');
   if(!fis.some(x=>parsedFI(x)))return bannerHtml('Your fixed-income sheet hasn’t loaded yet. Sign in or sync to load it.');
-  const s=curSheet();
-  return bannerHtml('No fixed-income sheet for <b>'+esc(ownerOf(s))+'</b>. A fixed-income sheet shows with the stock sheet that has the same owner; you can set each sheet’s owner in Sheets &amp; settings.','<a class="btn" href="#settings">Open settings</a>');
+  return bannerHtml('There’s no fixed-income sheet in <b>'+esc(pickLabel())+'</b>. Choose one from the portfolio menu, or pick a person or All.','<button class="btn" data-act="openMenu">Choose portfolios</button>');
 }
 const FTAG={buy:['buyBg','buyInk'],coupon:['upbg','up'],back:['sellBg','sellInk']};
 function renderFixed(F){
@@ -598,7 +618,7 @@ function renderSettings(){
   if(!c)o.innerHTML='';
   else if(c.state==='checking')o.innerHTML='<p class="mute" style="margin:0">Checking the sheet…</p>';
   else if(c.state==='error')o.innerHTML=bannerHtml(esc(c.msg));
-  else if(c.state==='done')o.innerHTML=bannerHtml('<b>'+esc(c.name)+'</b> is connected.','<a class="btn pri" href="#'+(c.kind==='fi'?'fixed':'overview')+'" data-pick="'+esc(c.kind==='fi'&&S.sheets.length>1?'all':c.id)+'">Open it</a>');
+  else if(c.state==='done')o.innerHTML=bannerHtml('<b>'+esc(c.name)+'</b> is connected.','<a class="btn pri" href="#'+(c.kind==='fi'?'fixed':'overview')+'" data-pick="'+esc(ownerIds(ownerOf(S.sheets.find(x=>x.id===c.id)||{})).length>1?'owner:'+ownerOf(S.sheets.find(x=>x.id===c.id)):c.id)+'">Open it</a>');
   else{
     const stockOk=REQ.every(t=>c.tabs.includes(t)),fiOk=FREQ.every(t=>c.tabs.includes(t));
     c.kind=stockOk?'stock':fiOk?'fi':null;
@@ -666,10 +686,11 @@ function connect(){
   const x={id:S.conn.id,name,color:S.conn.color,combine:$('pf-combine').checked,added:Date.now()};
   if(fi)x.kind='fi';const ow=(($('pf-owner')||{}).value||'').trim().slice(0,40);if(ow)x.owner=ow;
   S.sheets=[...S.sheets,x];store.set('dse.sheets',S.sheets);clearParsed();
-  if(S.sheets.length===1||!S.cur){S.cur=x.id;store.set('dse.cur',S.cur)}
+  if(S.sheets.length===1)setPick([x.id]);
   S.conn={state:'done',id:x.id,name,kind:S.conn.kind};$('sheet-link').value='';
   loadSheet(x);
 }
+function pickFrom(v){if(v==='all')setPick('all');else if(String(v).startsWith('owner:'))setPick(ownerIds(String(v).slice(6)));else setPick([v])}
 function clearParsed(){Object.values(S.data).forEach(d=>{d.parsed=null})}
 function saveEdit(){
   const s=S.sheets.find(x=>x.id===S.edit);if(!s){S.edit=null;render();return}
@@ -680,7 +701,7 @@ function saveEdit(){
 }
 function removeSheet(id){
   S.sheets=S.sheets.filter(s=>s.id!==id);store.set('dse.sheets',S.sheets);store.del('dse.cache.'+id);delete S.data[id];
-  if(S.cur===id||(S.cur==='all'&&S.sheets.length<2)){S.cur=S.sheets[0]?S.sheets[0].id:null;store.set('dse.cur',S.cur)}
+  if(Array.isArray(S.pick))setPick(S.pick.filter(x=>x!==id).length?S.pick.filter(x=>x!==id):'all');
   render();
 }
 
@@ -694,8 +715,13 @@ document.addEventListener('click',e=>{
   if(t.id==='collapse'){S.mini=!S.mini;store.set('dse.mini',S.mini);S.menu=false;renderShell();return}
   if(t.id==='themeCycle'){S.theme={light:'dark',dark:'auto',auto:'light'}[S.theme]||'auto';store.set('dse.theme',S.theme);applyTheme();return}
   const href=t.tagName==='A'?(t.getAttribute('href')||''):'';
-  if(href.startsWith('#')){e.preventDefault();if(d.pick){S.cur=d.pick;store.set('dse.cur',S.cur)}S.menu=false;S.sel=null;if(location.hash.slice(1)!==href.slice(1))location.hash=href.slice(1);else route();return}
-  if(d.pick){S.cur=d.pick;store.set('dse.cur',S.cur);S.menu=false;S.sel=null;render();return}
+  if(href.startsWith('#')){e.preventDefault();if(d.pick)pickFrom(d.pick);S.menu=false;S.sel=null;if(location.hash.slice(1)!==href.slice(1))location.hash=href.slice(1);else route();return}
+  if(d.pickall){setPick('all');S.menu=false;render();return}
+  if(d.owner){setPick(ownerIds(d.owner));S.menu=false;render();return}
+  if(d.only){setPick([d.only]);S.menu=false;render();return}
+  if(d.toggle){const cur=pickIds(),on=cur.includes(d.toggle);if(!(on&&cur.length===1))setPick(on?cur.filter(x=>x!==d.toggle):[...cur,d.toggle]);render();return}
+  if(d.act==='closeMenu'){S.menu=false;renderShell();return}
+  if(d.act==='openMenu'){const b=matchMedia('(max-width:899px)').matches?$('pickM'):$('pickD');b.click();return}
   if(d.theme){S.theme=d.theme;store.set('dse.theme',S.theme);applyTheme();return}
   if(t.id==='syncD'||t.id==='syncM'||d.act==='sync'){syncAll();return}
   if(d.act==='signin'){signIn();return}
