@@ -33,16 +33,16 @@ Each stock sheet has an **owner** (by default the first word of its name, such a
 
 ### Fixed-income sheet
 
-One Google Sheet for all fixed income, read with raw values so dates and percentages work whatever their display format.
+One Google Sheet of fixed income per person, read with raw values so dates and percentages work whatever their display format.
 
 | Tab | Needed | Used for |
 | --- | --- | --- |
-| `Holdings` | required | One row per instrument: ID, Holder, Type (Sukuk, Sanchayapatra, …), Name, Purchase Date, Maturity Date, Rate %. Any formula columns after these are ignored; a row with no Holder (the totals row) is skipped. |
+| `Holdings` | required | One row per instrument: ID, Type (Sukuk, Sanchayapatra, FDR, DPS, …), Name, Institution, Reference No, Purchase Date, Maturity Date, Rate %. Any formula columns after these are ignored; a row with no Type (the totals row) is skipped. |
 | `Transactions` | required | Date, ID, Type (Buy, Coupon, Maturity, Encash), Gross, Tax, Notes. |
 
 The app works out the rest from Transactions: a Buy is money out; coupons, maturity and encashment are money in.
 A Maturity or Encash row closes a holding, even when less comes back than was put in (an early-encashment penalty); the shortfall counts as a loss in its return and XIRR. Closed holdings add nothing to the total value.
-XIRR counts what is still held at face value today. Each holding shows under the stock portfolio whose owner matches its Holder, and everything shows under All portfolios.
+XIRR counts what is still held at face value today. Every sheet has an owner (set in **Sheets & settings**): a fixed-income sheet shows together with the stock sheet that has the same owner, and everything shows under All portfolios.
 
 ## One-time Google setup
 

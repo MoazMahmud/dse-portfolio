@@ -94,15 +94,17 @@ function fdate(v){if(typeof v==='number')return Math.round(v)-25569;return dayNu
 function fnum(v){return typeof v==='number'?v:num(v)}
 function frate(v){if(typeof v==='number')return v<1?v*100:v;return num(v)}
 function fkind(t){t=String(t||'').toLowerCase();return/buy|purchase|invest|deposit|install/.test(t)?'buy':/coupon|profit|interest|income/.test(t)?'coupon':/matur|encash|redeem|redemption|sell/.test(t)?'back':null}
-function parseFI(hv,tv){
+// One fixed-income sheet per person: its holdings belong to the sheet's owner (a Holder column, if present, wins)
+function parseFI(hv,tv,owner){
   if(!hv||hv.length<2)return null;
   const h=hmap(hv[0]),g=(r,k)=>h[k]==null?undefined:r[h[k]],s=(r,k)=>String(g(r,k)??'').trim();
-  if(h.id==null||h.holder==null)return null;
+  if(h.id==null)return null;
   const H=[];
   for(const r of hv.slice(1)){
-    const id=s(r,'id'),holder=s(r,'holder');
-    if(!id||!holder)continue; // blank rows and the totals row (it has no holder)
-    H.push({id,holder,type:s(r,'type')||'Other',name:s(r,'name')||id,buy:fdate(g(r,'purchase date')),mat:fdate(g(r,'maturity date')),rate:frate(g(r,'rate %')??g(r,'rate'))});
+    const id=s(r,'id'),type=s(r,'type');
+    if(!id||!type)continue; // blank rows and the totals row (it has no Type)
+    H.push({id,holder:s(r,'holder')||owner||'',type,name:s(r,'name')||id,inst:s(r,'institution')||s(r,'issuer')||s(r,'bank'),ref:s(r,'reference no')||s(r,'reference')||s(r,'ref no'),
+      buy:fdate(g(r,'purchase date')),mat:fdate(g(r,'maturity date')),rate:frate(g(r,'rate %')??g(r,'rate'))});
   }
   const t=hmap((tv||[])[0]),tg=(r,k)=>t[k]==null?undefined:r[t[k]];
   const T=(tv||[]).slice(1).map(r=>{const gross=fnum(tg(r,'gross')),tax=fnum(tg(r,'tax'))||0,net=fnum(tg(r,'net')),type=String(tg(r,'type')??'').trim();
@@ -284,7 +286,13 @@ function errText(e){
 /* Each stock sheet belongs to one owner, matched to the Holder column of the fixed-income sheet.
    Picking a stock sheet shows its stocks plus that owner's fixed income; "All" shows everything. */
 const kindOf=s=>s&&s.kind==='fi'?'fi':'stock';
-const ownerOf=s=>String((s.owner||'').trim()||String(s.name||'').trim().split(/\s+/)[0]||'');
+function ownerOf(s){
+  const o=String(s.owner||'').trim();if(o)return o;
+  const words=String(s.name||'').trim().split(/\s+/);
+  if(kindOf(s)!=='fi')return words[0]||'';
+  const owners=S.sheets.filter(x=>kindOf(x)==='stock').map(x=>ownerOf(x).toLowerCase());
+  return words.find(w=>owners.includes(w.toLowerCase()))||'';
+}
 const isAll=()=>S.cur==='all'&&S.sheets.length>1;
 function curSheet(){return S.sheets.find(x=>x.id===S.cur)||S.sheets.find(x=>kindOf(x)==='stock')||S.sheets[0]}
 function curSheets(){
@@ -300,7 +308,7 @@ function parsed(s){
 }
 function parsedFI(s){
   const d=S.data[s.id];if(!d||!d.h||kindOf(s)!=='fi')return null;
-  if(!d.parsed){const p=parseFI(d.h,d.t);d.parsed=p&&{...p,id:s.id,name:s.name,color:s.color}}
+  if(!d.parsed){const p=parseFI(d.h,d.t,ownerOf(s));d.parsed=p&&{...p,id:s.id,name:s.name,color:s.color}}
   return d.parsed;
 }
 function holderColor(name){const n=String(name).toLowerCase(),s=S.sheets.find(x=>kindOf(x)==='stock'&&ownerOf(x).toLowerCase()===n);return s?s.color:null}
@@ -462,7 +470,7 @@ function fiEmptyMsg(){
   if(fis.some(x=>(S.data[x.id]||{}).loading))return bannerHtml('Loading your fixed-income sheet…');
   if(!fis.some(x=>parsedFI(x)))return bannerHtml('Your fixed-income sheet hasn’t loaded yet. Sign in or sync to load it.');
   const s=curSheet();
-  return bannerHtml('No fixed income held by <b>'+esc(ownerOf(s))+'</b>. Holder names in the fixed-income sheet are matched to the owner name of each stock sheet, which you can change in Sheets &amp; settings.','<a class="btn" href="#settings">Open settings</a>');
+  return bannerHtml('No fixed-income sheet for <b>'+esc(ownerOf(s))+'</b>. A fixed-income sheet shows with the stock sheet that has the same owner; you can set each sheet’s owner in Sheets &amp; settings.','<a class="btn" href="#settings">Open settings</a>');
 }
 const FTAG={buy:['buyBg','buyInk'],coupon:['upbg','up'],back:['sellBg','sellInk']};
 function renderFixed(F){
@@ -475,11 +483,11 @@ function renderFixed(F){
   $('fCpn').textContent=tk(T.ret);$('fCpnSub').textContent='After '+tk(T.tax)+' tax · '+(T.incp==null?'—':T.incp.toFixed(1)+'% of invested');
   $('fX').textContent=T.xirr==null?'—':pc(T.xirr);
   $('fInv').textContent=tk(T.inv);$('fInvSub').textContent=T.back?tk(T.back)+' principal paid back':'No principal paid back yet';
-  $('fTable').classList.toggle('one',!many);
-  $('fHead').innerHTML='<span>Holding</span><span class="fhd">Holder</span><span class="hx">Type</span><span class="r">Rate</span><span class="r">Matures</span><span class="r">Still held</span><span class="r">Coupons</span><span class="r">XIRR</span>';
+  $('fTable').classList.remove('one');
+  $('fHead').innerHTML='<span>Holding</span><span class="fhd">Institution</span><span class="hx">Type</span><span class="r">Rate</span><span class="r">Matures</span><span class="r">Still held</span><span class="r">Coupons</span><span class="r">XIRR</span>';
   $('fRows').innerHTML=F.active.length?F.active.map(r=>{const lf=left(r.mat,today);return'<div class="hr num">'+
-    '<span><span class="fn">'+esc(r.name)+'</span><small>'+esc(r.id)+(many?' · '+esc(r.holder):'')+'</small><small class="hm">'+esc(r.type)+' · '+rateTxt(r.rate)+' · matures '+mLabel(r.mat)+(lf?' ('+lf+')':'')+'</small></span>'+
-    '<span class="hd fhd"><span class="dot" style="background:'+esc(r.color)+'"></span> '+esc(r.holder)+'</span>'+
+    '<span><span class="fn">'+esc(r.name)+'</span><small>'+(many?'<span class="dot" style="background:'+esc(r.color)+';margin-right:5px"></span>'+esc(r.holder)+' · ':'')+esc(r.id)+(r.ref?' · '+esc(r.ref):'')+'</small><small class="hm">'+(r.inst?esc(r.inst)+' · ':'')+esc(r.type)+' · '+rateTxt(r.rate)+' · matures '+mLabel(r.mat)+(lf?' ('+lf+')':'')+'</small></span>'+
+    '<span class="hd fhd">'+esc(r.inst||'—')+'</span>'+
     '<span class="hd hx">'+esc(r.type)+'</span><span class="r hd">'+rateTxt(r.rate)+'</span>'+
     '<span class="r hd">'+mLabel(r.mat)+'<small>'+esc(lf)+'</small></span>'+
     '<span class="r hd" style="font-weight:600">'+tk(r.out)+'</span>'+
@@ -489,7 +497,7 @@ function renderFixed(F){
   const ao=F.active.reduce((a,r)=>({out:a.out+r.out,cpn:a.cpn+r.cpn}),{out:0,cpn:0});
   $('fTot').innerHTML='<span>Total held</span><span class="hd fhd"></span><span class="hd hx"></span><span class="hd"></span><span class="hd"></span><span class="r hd">'+tk(ao.out)+'</span><span class="r hd up">'+tk(ao.cpn)+'</span><span class="hd"></span><span class="r hm">'+tk(ao.out)+'</span>';
   $('fClosedCard').style.display=F.closed.length?'':'none';
-  $('fClosed').innerHTML=F.closed.map(r=>'<div class="tx num" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="fn">'+esc(r.name)+'</span><small class="mute" style="display:block;font-size:12px">'+esc(r.id)+(many?' · '+esc(r.holder):'')+' · '+tk(r.inv)+' in, '+tk(r.back)+' back'+(r.ended?' · closed '+dLabel(r.ended):'')+'</small></span><b class="'+cls(r.ret)+'" style="text-align:right">'+stk(r.ret)+'<small style="display:block;font-size:12px;font-weight:600">'+(r.xirr==null?'':'XIRR '+pc(r.xirr).replace('+',''))+'</small></b></div>').join('');
+  $('fClosed').innerHTML=F.closed.map(r=>'<div class="tx num" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="fn">'+esc(r.name)+'</span><small class="mute" style="display:block;font-size:12px">'+(many?esc(r.holder)+' · ':'')+esc(r.id)+(r.inst?' · '+esc(r.inst):'')+' · '+tk(r.inv)+' in, '+tk(r.back)+' back'+(r.ended?' · closed '+dLabel(r.ended):'')+'</small></span><b class="'+cls(r.ret)+'" style="text-align:right">'+stk(r.ret)+'<small style="display:block;font-size:12px;font-weight:600">'+(r.xirr==null?'':'XIRR '+pc(r.xirr).replace('+',''))+'</small></b></div>').join('');
   const tx=F.tx.slice(0,10);
   $('fTx').innerHTML=tx.length?tx.map(x=>{const c=FTAG[x.kind],out=x.kind==='buy';return'<div class="tx num"><span class="tag" style="background:var(--'+c[0]+');color:var(--'+c[1]+')">'+esc((x.type||x.kind).toUpperCase())+'</span><span><span class="fn">'+(many?'<span class="dot" style="background:'+esc(x.color)+';margin-right:6px"></span>':'')+esc(x.name)+'</span><small class="mute" style="display:block;font-size:12px">'+dLabel(x.d)+(x.tax?' · tax '+tk(x.tax):'')+(x.note?' · '+esc(x.note):'')+'</small></span><b style="text-align:right" class="'+(x.kind==='coupon'?'up':'')+'">'+(out?'−':'+')+tk(x.net)+'</b></div>'}).join(''):'<div class="empty">No transactions yet.</div>';
 }
@@ -573,16 +581,16 @@ function renderIncome(M,parts,F){
 
 function renderSettings(){
   $('connTitle').textContent=S.sheets.length?'Connect another sheet':'Connect your portfolio sheet';
-  const ownerHelp='<span class="mute" style="font-weight:400"> · matched to the Holder column of your fixed-income sheet</span>';
+  const ownerHelp='<span class="mute" style="font-weight:400"> · stock and fixed-income sheets with the same owner show together</span>';
   $('pfList').innerHTML=S.sheets.length?S.sheets.map(s=>{const d=S.data[s.id]||{},fi=kindOf(s)==='fi';
     if(S.edit===s.id)return'<div class="pf edit"><label for="ed-name">Name shown in the app</label><input class="field" id="ed-name" value="'+esc(s.name)+'" autocomplete="off" maxlength="60">'+
-      (fi?'':'<label for="ed-owner">Owner'+ownerHelp+'</label><input class="field" id="ed-owner" value="'+esc(ownerOf(s))+'" autocomplete="off" maxlength="40">')+
+      '<label for="ed-owner">Owner'+ownerHelp+'</label><input class="field" id="ed-owner" value="'+esc(ownerOf(s))+'" autocomplete="off" maxlength="40">'+
       '<label class="ck"><input type="checkbox" id="ed-combine" '+(s.combine!==false?'checked':'')+'>Include in the combined view</label>'+
       '<span style="display:flex;gap:8px"><button class="btn pri sm" data-act="saveEdit">Save</button><button class="btn sm" data-act="cancelEdit">Cancel</button></span></div>';
     let info=null;
-    if(fi){const F=fiFor([s],null);if(F)info=F.active.length+' held · '+tk(F.T.out)+' · '+F.holders.join(', ')}
+    if(fi){const F=fiFor([s],null);if(F)info=F.active.length+' held · '+tk(F.T.out)}
     else{const p=parsed(s);if(p)info=p.pf.held.length+' stocks · '+tk(p.pf.T.mv)}
-    return'<div class="pf"><span class="dot" style="width:12px;height:12px;background:'+esc(s.color)+'"></span><span style="flex:1 1 160px"><b>'+esc(s.name)+'</b><small class="mute" style="display:block;font-size:12px">'+(fi?'Fixed income':'Stocks · owner '+esc(ownerOf(s)))+'</small><small class="mute" style="display:block;font-size:12px">'+(info?esc(info)+(d.at?' · synced '+esc(when(d.at)):''):d.err?esc(errText(d.err)):d.loading?'Loading…':'Not loaded yet')+'</small></span>'+
+    return'<div class="pf"><span class="dot" style="width:12px;height:12px;background:'+esc(s.color)+'"></span><span style="flex:1 1 160px"><b>'+esc(s.name)+'</b><small class="mute" style="display:block;font-size:12px">'+(fi?'Fixed income':'Stocks')+' · owner '+(ownerOf(s)?esc(ownerOf(s)):'not set')+'</small><small class="mute" style="display:block;font-size:12px">'+(info?esc(info)+(d.at?' · synced '+esc(when(d.at)):''):d.err?esc(errText(d.err)):d.loading?'Loading…':'Not loaded yet')+'</small></span>'+
     '<button class="btn sm" data-edit="'+esc(s.id)+'">Edit</button>'+
     '<a class="btn sm" href="https://docs.google.com/spreadsheets/d/'+encodeURIComponent(s.id)+'" target="_blank" rel="noopener">Open ↗</a>'+
     '<button class="btn sm" data-remove="'+esc(s.id)+'">Remove</button></div>'}).join(''):'<p class="mute" style="margin:8px 0 0">No sheets yet. Paste a sheet’s link to connect it.</p>';
@@ -597,7 +605,7 @@ function renderSettings(){
     const group=(title,req,opt)=>'<div class="checks">'+(title?'<div style="border:0;font-weight:600">'+title+'</div>':'')+[...req,...opt].map(t=>{const has=c.tabs.includes(t),r=req.includes(t);return'<div><span style="width:22px;text-align:center;font-weight:700" class="'+(has?'up':r?'down':'mute')+'">'+(has?'✓':r?'✕':'–')+'</span><span style="flex:1"><b>'+t+'</b> <span class="mute">'+(r?'required':'optional')+'</span></span><span class="mute" style="font-size:13px">'+(has?'found':'missing')+'</span></div>'}).join('')+'</div>';
     o.innerHTML=(c.kind==='stock'?'<p style="margin:0">This is a <b>stock</b> sheet.</p>'+group('',REQ,OPT):c.kind==='fi'?'<p style="margin:0">This is a <b>fixed-income</b> sheet.</p>'+group('',FREQ,[]):group('Stock sheet',REQ,OPT)+group('Fixed-income sheet',FREQ,[]))+
       (c.kind?'<label for="pf-name" style="font-size:13px;font-weight:600">Name shown in the app</label><input class="field" id="pf-name" value="'+esc(c.name)+'" autocomplete="off" maxlength="60">'+
-        (c.kind==='stock'?'<label for="pf-owner" style="font-size:13px;font-weight:600">Owner'+ownerHelp+'</label><input class="field" id="pf-owner" value="'+esc(c.owner)+'" autocomplete="off" maxlength="40">':'<p class="mute" style="margin:0;font-size:13px">Each holding shows under the stock portfolio whose owner matches its Holder, and everything shows in All portfolios.</p>')+
+        '<label for="pf-owner" style="font-size:13px;font-weight:600">Owner'+ownerHelp+'</label><input class="field" id="pf-owner" value="'+esc(c.owner)+'" autocomplete="off" maxlength="40">'+
         '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="font-size:13px;font-weight:600;margin-right:4px">Colour</span>'+COLORS.map(([n,h])=>'<button class="sw" type="button" data-color="'+h+'" aria-label="'+n+'" aria-pressed="'+(c.color===h)+'" style="background:'+h+'"></button>').join('')+'</div>'+
         '<label style="display:flex;align-items:center;gap:10px;font-size:14px;min-height:44px"><input type="checkbox" id="pf-combine" '+(c.combine?'checked':'')+' style="width:20px;height:20px">Include in the combined view</label>'+
         '<button class="btn pri" data-act="connect" style="align-self:flex-start">Connect sheet</button>'
@@ -646,7 +654,9 @@ async function checkSheet(link){
   try{
     const md=await meta(id),used=S.sheets.map(s=>s.color);
     const title=md.title||'My portfolio';
-    S.conn={state:'review',id,tabs:md.tabs,name:title,owner:title.trim().split(/\s+/)[0],color:(COLORS.find(([,h])=>!used.includes(h))||COLORS[0])[1],combine:true};
+    const owners=S.sheets.filter(x=>kindOf(x)==='stock').map(ownerOf),words=title.trim().split(/\s+/),isFi=FREQ.every(t=>md.tabs.includes(t))&&!md.tabs.includes('Portfolio');
+    const owner=words.find(w=>owners.some(o=>o.toLowerCase()===w.toLowerCase()))||(isFi&&owners[0])||words[0];
+    S.conn={state:'review',id,tabs:md.tabs,name:title,owner,color:(COLORS.find(([,h])=>!used.includes(h))||COLORS[0])[1],combine:true};
   }catch(e){S.conn={state:'error',msg:e.code==='http'&&(e.status===403||e.status===404)?'Couldn’t open that sheet. Check the link, and that it’s shared with the Google account you signed in with.':errText(e)}}
   render();
 }
@@ -654,7 +664,7 @@ function connect(){
   if(!S.conn.kind)return;
   const name=($('pf-name').value||'').trim().slice(0,60)||'My portfolio',fi=S.conn.kind==='fi';
   const x={id:S.conn.id,name,color:S.conn.color,combine:$('pf-combine').checked,added:Date.now()};
-  if(fi)x.kind='fi';else{const ow=(($('pf-owner')||{}).value||'').trim().slice(0,40);if(ow)x.owner=ow}
+  if(fi)x.kind='fi';const ow=(($('pf-owner')||{}).value||'').trim().slice(0,40);if(ow)x.owner=ow;
   S.sheets=[...S.sheets,x];store.set('dse.sheets',S.sheets);clearParsed();
   if(S.sheets.length===1||!S.cur){S.cur=x.id;store.set('dse.cur',S.cur)}
   S.conn={state:'done',id:x.id,name,kind:S.conn.kind};$('sheet-link').value='';
