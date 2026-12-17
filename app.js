@@ -404,6 +404,14 @@ function drawChart(series){
   else{$('chDelta').textContent='One line per portfolio';$('chDelta').className='num mute';$('chLegend').innerHTML=ser.map(s=>'<span style="display:flex;align-items:center;gap:6px"><span class="dot" style="background:'+esc(s.color)+'"></span>'+esc(s.name)+' · '+pc(s.pts[s.pts.length-1].v)+'</span>').join('')}
 }
 
+// The selected stock's own trades and dividends, newest first
+function stockActivity(M,s){
+  const tx=M.tx.filter(x=>x.t===s.t),multi=new Set(M.tx.map(x=>x.color)).size>1;
+  if(!tx.length)return'';
+  return'<div><h3 style="font-size:15px;margin:2px 0 2px">Recent activity</h3>'+tx.slice(0,8).map(x=>{const sell=/sell/i.test(x.type),div=/dividend/i.test(x.type),c=div?['upbg','up']:sell?['sellBg','sellInk']:['buyBg','buyInk'];
+    return'<div class="tx num" style="font-size:13px;padding:9px 0"><span class="tag" style="background:var(--'+c[0]+');color:var(--'+c[1]+')">'+(div?'DIVIDEND':esc((x.type||'').toUpperCase()))+'</span><span class="mute">'+(multi?'<span class="dot" style="background:'+esc(x.color)+';margin-right:6px"></span>':'')+dLabel(x.d)+(div?'':' · '+(x.qty??'')+' @ '+tk(x.price,2))+'</span><span style="text-align:right"><b class="'+(div?'up':'')+'">'+(div?'+':'')+tk(x.amt)+'</b>'+(sell&&x.gain!=null?'<small class="'+cls(x.gain)+'" style="display:block;font-size:11px;font-weight:600">'+stk(x.gain)+'</small>':'')+'</span></div>'}).join('')+
+    (tx.length>8?'<p class="mute" style="margin:8px 0 0;font-size:12px">'+(tx.length-8)+' older entries in your sheet</p>':'')+'</div>';
+}
 function renderHoldings(M){
   const roles=['All',...new Set(M.held.map(s=>s.role))];
   if(!roles.includes(S.filter))S.filter='All';
@@ -441,7 +449,7 @@ function renderHoldings(M){
     (be?'<div style="background:var(--soft);border-radius:12px;padding:12px 14px;font-size:14px">'+be+'</div>':'')+
     '<div class="grid2 num">'+[['Shares',s.qty.toLocaleString('en-US')],['Market value',tk(s.mv)],['Cost',tk(s.cost)],['Weight · ideal',(s.w??0).toFixed(2)+'% · '+(s.ideal==null?'—':s.ideal.toFixed(1)+'%')],
       ['Unrealized',stk(s.ug),cls(s.ug)],['Realized',s.rg?stk(s.rg):'—',cls(s.rg)],['Dividends',stk(s.div),cls(s.div)],['Total return',stk(s.roi)+' · '+pc(s.roip),cls(s.roi)],
-      ['XIRR',s.xirr==null?'—':pc(s.xirr),cls(s.xirr)],['Yield on cost',s.divp==null?'—':s.divp.toFixed(2)+'%']].map(([k,v,c])=>'<div><span>'+k+'</span><b class="'+(c||'')+'">'+v+'</b></div>').join('')+'</div>';
+      ['XIRR',s.xirr==null?'—':pc(s.xirr),cls(s.xirr)],['Yield on cost',s.divp==null?'—':s.divp.toFixed(2)+'%']].map(([k,v,c])=>'<div><span>'+k+'</span><b class="'+(c||'')+'">'+v+'</b></div>').join('')+'</div>'+stockActivity(M,s);
   det.classList.toggle('open',!wide&&!!S.sel);$('shade').classList.toggle('open',!wide&&!!S.sel);
 }
 
@@ -521,6 +529,22 @@ function renderTrades(M){
   $('txBox').innerHTML=tx.length?tx.map(x=>{const sell=/sell/i.test(x.type),div=/dividend/i.test(x.type),c=div?['upbg','up']:sell?['sellBg','sellInk']:['buyBg','buyInk'];
     return'<div class="tx num"><span class="tag" style="background:var(--'+c[0]+');color:var(--'+c[1]+')">'+esc((div?'Dividend':x.type||'').toUpperCase())+'</span><span><span class="tk" style="font-size:14px">'+(multi?'<span class="dot" style="background:'+esc(x.color)+';margin-right:6px"></span>':'')+esc(x.t)+'</span><small class="mute" style="display:block;font-size:12px">'+dLabel(x.d)+(div?' · '+(x.qty??'')+' shares':' · '+(x.qty??'')+' @ '+tk(x.price,2))+'</small></span><span style="text-align:right"><b class="'+(div?'up':'')+'">'+(div?'+':'')+tk(x.amt)+'</b>'+(x.gain!=null&&sell?'<small class="'+cls(x.gain)+'" style="display:block;font-size:12px;font-weight:600">'+stk(x.gain)+' gain</small>':'')+'</span></div>'}).join(''):'<div class="empty">No Stock_Transaction tab, or no trades yet.</div>';
 }
+// Summary at the top of Income: the yearly average, what it is made of, and one column per year
+const INC={div:'var(--core)',rg:'var(--grow)',cpn:'var(--teal)'};
+const short=v=>{const a=Math.abs(v);return(v<0?'−':'')+'৳'+(a>=1e6?(a/1e6).toFixed(a>=1e7?0:1)+'M':a>=1e3?(a/1e3).toFixed(a>=1e5?0:1).replace(/\.0$/,'')+'k':Math.round(a))};
+function renderHero(Yr,cols){
+  const card=$('iHero');card.style.display=Yr.length?'':'none';if(!Yr.length)return;
+  const n=Yr.length,avg=k=>Yr.reduce((a,r)=>a+r[k],0)/n,A=avg('tot'),asc=[...Yr].sort((a,b)=>a.y-b.y),now=new Date().getFullYear();
+  $('hAvg').textContent=tk(A);
+  $('hAvgSub').textContent='About '+tk(A/12)+' a month · '+(n>1?'average of '+n+' years, '+asc[0].y+'–'+asc[n-1].y:'from '+asc[0].y+' only');
+  const parts=cols.map(([k,l])=>[k,l,avg(k)]),pos=parts.reduce((a,p)=>a+Math.max(0,p[2]),0)||1;
+  $('hBar').innerHTML=parts.map(([k,l,v])=>v>0?'<i style="width:'+(v/pos*100).toFixed(2)+'%;background:'+INC[k]+'" title="'+l+'"></i>':'').join('');
+  $('hLeg').innerHTML=parts.map(([k,l,v])=>'<span><span class="dot" style="background:'+INC[k]+'"></span>'+l+'<b class="num">'+(v<0?'−':'')+tk(v)+'</b></span>').join('');
+  const up=r=>cols.reduce((a,[k])=>a+Math.max(0,r[k]),0),mx=Math.max(...asc.map(up),A,1);
+  $('hYears').innerHTML='<div class="hplot">'+asc.map(r=>'<div class="hstack" style="height:'+(up(r)/mx*100).toFixed(1)+'%" title="'+r.y+': '+tk(r.tot)+'">'+cols.map(([k])=>r[k]>0?'<i style="flex:'+r[k].toFixed(2)+';background:'+INC[k]+'"></i>':'').reverse().join('')+'</div>').join('')+
+    '<i class="havg" style="bottom:'+(A/mx*100).toFixed(1)+'%"><span>avg</span></i></div>'+
+    '<div class="hlab">'+asc.map(r=>'<span><b class="num">'+short(r.tot)+'</b>'+r.y+(r.y===now?' so far':'')+'</span>').join('')+'</div>';
+}
 function renderIncome(M,parts,F){
   const T=M.T,st=M.st,cpn=F?F.T.ret:0,ftax=F?F.T.tax:0;
   $('inKicker').textContent=st.since?'Since '+st.since:(parts.length>1?parts.length+' portfolios combined':'');
@@ -536,6 +560,7 @@ function renderIncome(M,parts,F){
   const Yr=yearly(M,F),cols=[...(M.held.length+M.closed.length?[['div','Dividends'],['rg','Gains']]:[]),...(F?[['cpn','Coupons']]:[])],now=new Date().getFullYear();
   const cell=(v,c)=>'<span class="r '+(c||'')+'">'+(v<0?'−':'')+tk(v)+'</span>';
   $('yrBox').style.setProperty('--yc',cols.length);
+  renderHero(Yr,cols);
   if(!Yr.length){$('yrBox').innerHTML='<div class="empty">No income recorded yet.</div>';return}
   const sum=k=>Yr.reduce((a,r)=>a+r[k],0),n=Yr.length,ymx=Math.max(...Yr.map(r=>r.tot),1e-9);
   $('yrBox').innerHTML='<div class="yr yh"><span>Year</span>'+cols.map(c=>'<span class="r">'+c[1]+'</span>').join('')+'<span class="r">Total</span></div>'+

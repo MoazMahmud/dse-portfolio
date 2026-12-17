@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 <script src="config.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="window.dseGisLoaded&&window.dseGisLoaded()"></script>
 </head>
@@ -118,6 +118,16 @@
 
 <section class="view" id="v-income" aria-labelledby="h-in">
   <div class="head"><div><div class="kicker" id="inKicker"></div><h1 id="h-in">Income</h1></div></div>
+  <section class="card hero" id="iHero" aria-label="Average yearly income">
+    <div class="hl2">
+      <span class="mute" style="font-size:14px">Average yearly income</span>
+      <b class="num" id="hAvg">—</b>
+      <span class="num mute" id="hAvgSub" style="font-size:13px"></span>
+      <div class="abar" id="hBar" style="margin-top:10px"></div>
+      <div class="hleg" id="hLeg"></div>
+    </div>
+    <div class="hr2" id="hYears"></div>
+  </section>
   <div class="kpis" id="iKpis">
     <div class="card kpi"><span>Net income</span><b class="num" id="iNet">—</b><span id="iNetSub">dividends + realized gains</span></div>
     <div class="card kpi"><span>Dividends, net of tax</span><b class="num up" id="iDiv">—</b><span class="num" id="iDivSub"></span></div>
@@ -177,6 +187,6 @@
 <div class="mshade" id="mshade"></div>
 <div class="menu" id="menu" role="dialog" aria-label="Choose portfolio"></div>
 
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
