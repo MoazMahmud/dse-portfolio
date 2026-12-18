@@ -38,15 +38,15 @@ export function renderOverview(stocks, parts, fixed) {
   $('kRoi').className = 'num ' + upDown(all.totalReturn);
   setText('kRoiSub', `${percent(all.returnPct)} on ${money(all.base)} invested`);
 
-  const mainXirr = all.hasStocks ? t.xirr : fixed && fixed.totals.xirr;
+  // With stocks and fixed income both picked, XIRR comes from all their cash flows together.
+  const both = all.hasStocks && fixed;
+  const mainXirr = both ? all.xirr : all.hasStocks ? t.xirr : fixed && fixed.totals.xirr;
   setText('kX', mainXirr == null ? '—' : percent(mainXirr));
-  const stockXirrNote = severalStockSheets
-    ? 'Stocks: shown per portfolio'
-    : 'Stocks' + (stats.cagr != null ? ' · CAGR ' + unsignedPercent(stats.cagr) : '');
-  setText('kXSub', joinDots(
-    all.hasStocks ? stockXirrNote : 'Fixed income',
-    all.hasStocks && fixed && 'fixed income ' + percent(fixed.totals.xirr),
-  ));
+  setText('kXSub', both
+    ? joinDots('All cash flows', 'stocks ' + (t.xirr == null ? '—' : percent(t.xirr)), 'fixed income ' + (fixed.totals.xirr == null ? '—' : percent(fixed.totals.xirr)))
+    : all.hasStocks
+      ? joinDots(severalStockSheets ? 'Stocks, all sheets' : 'Stocks', !severalStockSheets && stats.cagr != null && 'CAGR ' + unsignedPercent(stats.cagr))
+      : 'Fixed income');
 
   setText('kInc', money(t.dividends + t.realized + coupons));
   setText('kIncSub', joinDots(

@@ -4,6 +4,7 @@ import { state } from './state.js';
 import { isStock, isFixedIncome, ownerOf, ownerColor, pickedSheets } from './selection.js';
 import { parsePortfolio, parseStats, parseReturnHistory, parseTrades, mergeStockSheets, isSell, isDividend } from './data/stocks.js';
 import { parseFixedIncome, buildFixedIncome } from './data/fixed-income.js';
+import { xirr } from './data/xirr.js';
 import { yearOf } from './format.js';
 
 /** A stock sheet's parsed tabs (kept until the sheet reloads), or null if not loaded. */
@@ -59,6 +60,8 @@ export function currentModel() {
 /**
  * Totals across stocks and fixed income. Stocks count at market value; fixed income counts only
  * what's still held, at face value. The return % is measured against what was invested in both.
+ * xirr is worked out from every picked portfolio's cash flows together (stocks and fixed income,
+ * same-day flows included), with what's still held counted as money in today.
  */
 export function overall(stocks, fixed) {
   const fixedValue = fixed ? fixed.totals.outstanding : 0;
@@ -71,6 +74,7 @@ export function overall(stocks, fixed) {
     totalReturn,
     base,
     returnPct: base ? (totalReturn / base) * 100 : null,
+    xirr: stocks.flows ? xirr([...stocks.flows, ...(fixed ? fixed.flows : [])]) : null,
     hasStocks: stocks.hasStocks,
   };
 }

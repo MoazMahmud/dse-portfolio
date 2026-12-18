@@ -2,6 +2,8 @@
 // Values arrive formatted ("৳ 1,234.50", "12.5%"), and columns are found by their header names.
 
 import { columns, toNumber, textToDay } from './sheet-values.js';
+import { xirr } from './xirr.js';
+import { today } from '../format.js';
 
 /**
  * The Portfolio tab: one row per stock, and a totals row at the bottom
@@ -127,9 +129,11 @@ export function parseTrades(values) {
     .slice(1)
     .map((row) => {
       const day = textToDay(col.get(row, 'record date'));
+      const cashflowDay = textToDay(col.get(row, 'cashflow date'));
       return {
         day,
-        cashDay: textToDay(col.get(row, 'cashflow date')) ?? day, // when the money moved
+        cashDay: cashflowDay ?? day, // when the money moved
+        paid: cashflowDay != null, // false for a dividend that's declared but not paid yet
         ticker: col.text(row, 'stock'),
         type: col.text(row, 'type'),
         shares: col.number(row, 'quantity'),
@@ -146,6 +150,22 @@ export const isSell = (trade) => /sell/i.test(trade.type);
 export const isDividend = (trade) => /dividend/i.test(trade.type);
 
 /**
+ * Cash flows for XIRR, the same way the sheet's XIRR works them out: a buy is money out, a sale or
+ * a cash dividend is money in, each on its Cashflow Date (rows without one are left out), and what
+ * is still held counts at market value today. Stock dividends move no money.
+ */
+export function stockCashFlows(trades, marketValue) {
+  const flows = [];
+  for (const t of trades) {
+    if (!t.paid || !t.amount) continue;
+    if (/^buy/i.test(t.type)) flows.push({ day: t.cashDay, amount: -t.amount });
+    else if (isSell(t) || /cash dividend/i.test(t.type)) flows.push({ day: t.cashDay, amount: t.amount });
+  }
+  if (marketValue > 0.005) flows.push({ day: today(), amount: marketValue });
+  return flows;
+}
+
+/**
  * Combine one or more parsed stock sheets. The same stock held in two sheets becomes one row.
  * Each part is { portfolio, stats, history, trades, name, color }.
  * With no parts this returns an empty portfolio, so a fixed-income-only view still works.
@@ -155,7 +175,7 @@ export function mergeStockSheets(parts) {
   const totals = {
     marketValue: 0, cost: 0, unrealized: 0, realized: 0, dividends: 0, totalReturn: 0, base: 0,
     returnPct: null,
-    xirr: single ? parts[0].portfolio.totals.xirr : null, // XIRR can't be added across sheets
+    xirr: null,
   };
   const held = new Map();
   const closed = new Map();
@@ -219,12 +239,22 @@ export function mergeStockSheets(parts) {
     .flatMap((part) => part.trades.map((t) => ({ ...t, color: part.color })))
     .sort((a, b) => b.day - a.day);
 
+  // XIRR can't be added up across sheets, so it's worked out again from all their cash flows.
+  // A sheet that holds stocks but has no transactions (the tab is optional) leaves it unknown,
+  // since its market value would look like money that came from nowhere. With one sheet, the
+  // sheet's own figure is shown.
+  const missingTrades = parts.some((part) => part.portfolio.totals.marketValue > 0.005
+    && !part.trades.some((t) => t.paid && /^buy/i.test(t.type)));
+  const flows = missingTrades ? null : stockCashFlows(trades, totals.marketValue);
+  totals.xirr = (single ? parts[0].portfolio.totals.xirr : null) ?? (flows && xirr(flows));
+
   return {
     held: heldList,
     closed: closedList,
     totals,
     stats,
     trades,
+    flows, // null when a sheet's transactions are missing
     series: parts.filter((p) => p.history.length).map((p) => ({ name: p.name, color: p.color, points: p.history })),
     hasStocks: heldList.length + closedList.length > 0,
   };

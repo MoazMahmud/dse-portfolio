@@ -139,5 +139,6 @@ export function buildFixedIncome(parts, colorOf) {
     .flatMap((r) => r.transactions.map((t) => ({ ...t, name: r.name, holder: r.holder, color: r.color })))
     .sort((a, b) => b.day - a.day);
 
-  return { active, closed, totals, transactions, today, holders: [...new Set(rows.map((r) => r.holder))] };
+  // flows: every holding's cash flows plus what's still held at face value today, for a combined XIRR.
+  return { active, closed, totals, transactions, flows: allFlows, today, holders: [...new Set(rows.map((r) => r.holder))] };
 }
