@@ -3,7 +3,7 @@
 import { state } from '../state.js';
 import { $, esc, setHtml, setText } from '../dom.js';
 import { money, timeLabel } from '../format.js';
-import { clientId, hasToken, errorText } from '../google.js';
+import { hasToken, errorText } from '../google.js';
 import { isFixedIncome, owners, sheetIdsOf, showingAll, pickedIds, pickedSheets, pickLabel, isOwnersPick } from '../selection.js';
 import { stockSheet, fixedIncomeFor } from '../model.js';
 
@@ -12,12 +12,10 @@ export function notice(message, button = '') {
   return `<div class="note"><p>${message}</p>${button}</div>`;
 }
 
-/** Banners above every screen: setup, sign-in, and sheet errors. */
+/** Banners above every screen: getting started, sign-in, and sheet errors. */
 export function renderBanners(sheets) {
   const out = [];
-  if (!clientId()) {
-    out.push(notice('Google sign-in isn’t set up yet. Add your OAuth client ID to finish setup.', '<a class="btn pri" href="#settings">Set up</a>'));
-  } else if (!state.sheets.length) {
+  if (!state.sheets.length) {
     if (state.view !== 'settings') out.push(notice('Connect your portfolio sheet to get started.', '<a class="btn pri" href="#settings">Connect a sheet</a>'));
   } else if (!hasToken()) {
     const at = lastSynced(sheets);

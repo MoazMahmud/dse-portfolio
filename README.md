@@ -44,19 +44,16 @@ The app works out the rest from Transactions: a Buy is money out; coupons, matur
 A Maturity or Encash row closes a holding, even when less comes back than was put in (an early-encashment penalty); the shortfall counts as a loss in its return and XIRR. Closed holdings add nothing to the total value.
 XIRR counts what is still held at face value today. Every sheet has an owner (set in **Sheets & settings**): a fixed-income sheet shows together with the stock sheet that has the same owner, and everything shows under All portfolios.
 
-## One-time Google setup
+## Google sign-in
 
-The site needs an OAuth client ID so Google can show the sign-in screen.
+Everyone signs in with their own Google account; there is nothing to set up in the app.
+The site's OAuth client ID is built into `js/google.js` (client IDs are public by design).
+It belongs to the Google Cloud project **dse-portfolio**, whose Web application client allows the origins:
 
-1. Create a project in the [Google Cloud console](https://console.cloud.google.com/projectcreate).
-2. Enable the [Google Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com) for it.
-3. In **Google Auth Platform**, configure the consent screen: audience **External**, publishing status **Testing**, and add your Gmail address under **Test users**.
-4. Under **Clients**, create a client of type **Web application** and add these **Authorised JavaScript origins**:
-   - `https://moazmahmud.com`
-   - `http://localhost:8000` (for local testing)
-5. Copy the client ID (it ends in `.apps.googleusercontent.com`) into `config.js`, or paste it into the app's **Sheets & settings** screen.
+- `https://moazmahmud.com`
+- `http://localhost:8000` (add it there to test locally)
 
-While the consent screen is in Testing, Google shows an "unverified app" notice to test users; choose Continue.
+The consent screen stays in **Testing**, so only the Google accounts listed under **Audience → Test users** can sign in; anyone else gets Google's "access blocked" page. To let someone in, add their Gmail address there.
 The app only requests `spreadsheets.readonly`.
 
 ## How the code is organised
@@ -65,7 +62,6 @@ Plain HTML, CSS and JavaScript modules, with no build step: GitHub Pages serves 
 
 ```
 index.html            page structure: sidebar, header, bottom tabs and one <section> per screen
-config.js             optional Google OAuth client ID
 css/
   base.css            theme colours (light and dark) and shared pieces: cards, buttons, bars
   layout.css          sidebar, phone header and tabs, banners, portfolio picker menu

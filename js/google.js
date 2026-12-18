@@ -6,7 +6,9 @@ import { store } from './dom.js';
 import { isFixedIncome } from './selection.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
-const config = window.PORTFOLIO_CONFIG || {};
+// This site's OAuth client (Web application, origin https://moazmahmud.com). It is public by
+// design: it only identifies the app to Google, and everyone still signs in with their own account.
+const CLIENT_ID = '445783216142-0926l0jp9440tgnj13vct49teksjgg9m.apps.googleusercontent.com';
 
 // Tabs read from each kind of sheet. A1 ranges are generous so new rows are always included.
 export const STOCK_TABS = { pf: ['Portfolio', 'A1:AZ80'], st: ['Statistics', 'A1:B60'], roi: ['ROI_History', 'A1:J6000'], tx: ['Stock_Transaction', 'A1:P6000'] };
@@ -20,17 +22,14 @@ export const FIXED_REQUIRED = ['Holdings', 'Transactions'];
 let tokenClient = null;
 let afterSignIn = null;
 
-/** The OAuth client ID: from config.js, or pasted into Settings. */
-export const clientId = () => (config.googleClientId || '').trim() || store.get('portfolio.clientId', '');
-export const clientIdFromConfig = () => !!(config.googleClientId || '').trim();
 export const hasToken = () => !!(state.token && state.token.exp > Date.now());
 const googleReady = () => !!(window.google && google.accounts && google.accounts.oauth2);
 
-/** Set up Google's token client once its script has loaded and a client ID is known. */
+/** Set up Google's token client once its script has loaded. */
 export function initGoogle() {
-  if (tokenClient || !clientId() || !googleReady()) return;
+  if (tokenClient || !googleReady()) return;
   tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: clientId(),
+    client_id: CLIENT_ID,
     scope: SCOPE,
     callback: onToken,
     error_callback: (e) => {
@@ -42,17 +41,8 @@ export function initGoogle() {
   });
 }
 
-/** Forget the token client, e.g. after the client ID changes. */
-export function resetGoogle() {
-  tokenClient = null;
-}
-
 /** Open Google's sign-in. `next` runs after signing in; by default every sheet syncs. */
 export function signIn(next) {
-  if (!clientId()) {
-    location.hash = 'settings';
-    return;
-  }
   initGoogle();
   if (!tokenClient) {
     state.authMessage = 'Google sign-in is still loading. Try again in a moment.';

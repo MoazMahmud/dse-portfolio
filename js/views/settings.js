@@ -3,7 +3,7 @@
 import { state } from '../state.js';
 import { esc, setHtml, setText } from '../dom.js';
 import { money, timeLabel } from '../format.js';
-import { clientId, clientIdFromConfig, hasToken, errorText, STOCK_REQUIRED, STOCK_OPTIONAL, FIXED_REQUIRED } from '../google.js';
+import { hasToken, errorText, STOCK_REQUIRED, STOCK_OPTIONAL, FIXED_REQUIRED } from '../google.js';
 import { isFixedIncome, ownerOf, sheetIdsOf } from '../selection.js';
 import { stockSheet, fixedIncomeFor } from '../model.js';
 import { COLORS } from '../sheets.js';
@@ -105,29 +105,12 @@ function connectStep() {
     <button class="btn pri" data-act="connect" style="align-self:flex-start">Connect sheet</button>`;
 }
 
-/** Google account: sign in or out, or the one-time OAuth setup steps. */
+/** Google account: sign in or out. */
 function accountCard() {
-  if (!clientId()) {
-    return `<h2>Google account</h2>
-      <p style="margin:0">To read your sheets, this site needs a Google OAuth client ID (one-time setup, about 10 minutes):</p>
-      <ol class="steps">
-        <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud console</a> and create a project.</li>
-        <li>Enable the <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Sheets API</a>.</li>
-        <li>In Google Auth Platform, set up the consent screen as External, keep it in Testing, and add your Gmail as a test user.</li>
-        <li>Create an OAuth client of type <b>Web application</b> with authorised JavaScript origin <code>${esc(location.origin)}</code>.</li>
-        <li>Paste the client ID below.</li>
-      </ol>
-      <form id="cidForm" style="display:flex;gap:10px;flex-wrap:wrap">
-        <label for="cid" class="mute" style="width:100%;font-size:13px">OAuth client ID</label>
-        <input class="field" id="cid" style="flex:1 1 260px" placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off">
-        <button class="btn pri" type="submit">Save</button>
-      </form>`;
-  }
   const signedIn = hasToken()
     ? `<p style="margin:0">Signed in. Access lasts about an hour, then the app asks you to sign in again.</p>
        <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-act="sync">Sync now</button><button class="btn" data-act="signout">Sign out and clear cached numbers</button></div>`
     : `<p style="margin:0">Not signed in. The app only asks for read-only access to your Google Sheets.</p>
        <button class="btn pri" data-act="signin" style="align-self:flex-start">Sign in with Google</button>`;
-  const savedHere = clientIdFromConfig() ? '' : '<p class="mute" style="margin:0;font-size:13px">Using the client ID saved in this browser. <button class="btn sm" data-act="clearcid">Change it</button></p>';
-  return `<h2>Google account</h2>${signedIn}${savedHere}`;
+  return `<h2>Google account</h2>${signedIn}`;
 }

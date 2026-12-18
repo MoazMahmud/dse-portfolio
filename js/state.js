@@ -5,7 +5,6 @@
 //   portfolio.pick          what the portfolio picker shows: "all" or a list of sheet ids
 //   portfolio.cache.<id>    the last values loaded from a sheet, so numbers show before signing in
 //   portfolio.token         Google access token and when it expires
-//   portfolio.clientId      OAuth client ID pasted in Settings (when config.js has none)
 //   portfolio.theme / .mini / .range   theme, collapsed sidebar, chart range
 
 import { store } from './dom.js';

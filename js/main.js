@@ -7,7 +7,7 @@
 
 import { state, setRenderer } from './state.js';
 import { $, esc, setText, store } from './dom.js';
-import { initGoogle, resetGoogle, signIn, signOut, syncAll, hasToken } from './google.js';
+import { initGoogle, signIn, signOut, syncAll, hasToken } from './google.js';
 import { setPick, togglePicked, pickFromLink, sheetIdsOf } from './selection.js';
 import { currentModel } from './model.js';
 import { checkSheet, connectSheet, rememberConnectForm, saveSheetEdit, removeSheet } from './sheets.js';
@@ -97,11 +97,6 @@ const actions = {
   sync: syncAll,
   signin: () => signIn(),
   signout: signOut,
-  clearcid: () => {
-    store.remove('portfolio.clientId');
-    resetGoogle();
-    render();
-  },
   // Stock detail panel
   closeDet: () => {
     state.selectedStock = null;
@@ -218,18 +213,6 @@ document.addEventListener('submit', (event) => {
     event.preventDefault();
     checkSheet($('sheet-link').value);
   }
-  if (event.target.id === 'cidForm') {
-    event.preventDefault();
-    const value = $('cid').value.trim();
-    if (/\.apps\.googleusercontent\.com$/.test(value)) {
-      store.set('portfolio.clientId', value);
-      resetGoogle();
-      initGoogle();
-    } else {
-      state.authMessage = 'That doesn’t look like an OAuth client ID. It ends in .apps.googleusercontent.com.';
-    }
-    render();
-  }
 });
 
 // Keep what's typed in the connect form, so redrawing it doesn't lose anything.
@@ -267,6 +250,9 @@ window.gisLoaded = () => {
   initGoogle();
   render();
 };
+
+// Earlier versions let you paste your own OAuth client ID; the site now has its own.
+store.remove('portfolio.clientId');
 
 route();
 initGoogle();

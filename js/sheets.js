@@ -3,7 +3,7 @@
 import { state, render, saveSheets, clearParsed } from './state.js';
 import { $, store } from './dom.js';
 import { isStock, ownerOf, setPick } from './selection.js';
-import { clientId, hasToken, signIn, sheetInfo, loadSheet, errorText, FIXED_REQUIRED, STOCK_REQUIRED } from './google.js';
+import { hasToken, signIn, sheetInfo, loadSheet, errorText, FIXED_REQUIRED, STOCK_REQUIRED } from './google.js';
 
 export const COLORS = [['Blue', '#4A8BC9'], ['Amber', '#E3A24A'], ['Teal', '#2E8C82'], ['Plum', '#8A5AA8']];
 
@@ -24,7 +24,6 @@ export async function checkSheet(link) {
   if (!match) return fail('That doesn’t look like a Google Sheets link. Copy it from the address bar of the open sheet.');
   const id = match[1];
   if (state.sheets.some((s) => s.id === id)) return fail('That sheet is already connected.');
-  if (!clientId()) return fail('Set up Google sign-in first (below).');
   if (!hasToken()) {
     signIn(() => checkSheet(link));
     return;
