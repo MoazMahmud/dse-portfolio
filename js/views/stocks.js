@@ -3,7 +3,7 @@
 
 import { state } from '../state.js';
 import { $, esc, setHtml, setText, show, isWiderThan } from '../dom.js';
-import { money, signedMoney, percent, upDown, dayLabel } from '../format.js';
+import { money, grouped, signedMoney, percent, upDown, dayLabel } from '../format.js';
 import { isSell, isDividend } from '../data/stocks.js';
 
 export const ROLE_COLORS = { Core: 'var(--core)', Growth: 'var(--grow)', Tactical: 'var(--tac)' };
@@ -80,7 +80,7 @@ function stockRow(s, selected) {
     <span><span class="tk">${esc(s.ticker)}</span><small>${esc(s.sector)}</small>
       <small class="hm">${dot} ${esc(s.role)} · ${(s.weight ?? 0).toFixed(1)}% (ideal ${idealText(s)})</small></span>
     <span class="hd hx">${dot} ${esc(s.role)}</span>
-    <span class="r hd">${s.shares.toLocaleString('en-US')}</span>
+    <span class="r hd">${grouped(s.shares)}</span>
     <span class="r hd hx">${money(s.avgCost, 2)}</span>
     <span class="r hd">${money(s.price, 2)}<small class="${upDown(change)}">${percent(change)}</small></span>
     <span class="r hd" style="font-weight:600">${money(s.marketValue)}</span>
@@ -107,7 +107,7 @@ function renderDetail(stocks, s, wide) {
       : `Counting dividends and realized gains, your break-even price is ${money(s.breakEven, 2)}. The price is ${s.price >= s.breakEven ? 'above' : 'below'} it by ${Math.abs(((s.price - s.breakEven) / s.breakEven) * 100).toFixed(1)}%.`;
   }
   const facts = [
-    ['Shares', s.shares.toLocaleString('en-US')],
+    ['Shares', grouped(s.shares)],
     ['Market value', money(s.marketValue)],
     ['Cost', money(s.cost)],
     ['Weight · ideal', `${(s.weight ?? 0).toFixed(2)}% · ${idealText(s)}`],

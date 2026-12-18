@@ -3,10 +3,22 @@
 
 const DAY_MS = 864e5;
 
-/** ৳ amount without a sign, e.g. money(1234.5) → "৳1,235", money(1234.5, 2) → "৳1,234.50". */
+/**
+ * A number with its digits grouped the Bangladeshi way: the last three, then pairs
+ * (lakh, crore), e.g. 1234567 → "12,34,567", 10291000 → "1,02,91,000".
+ * Done by hand rather than with toLocaleString, so it looks the same in every browser.
+ */
+export function grouped(n, decimals = 0) {
+  const [whole, fraction] = Math.abs(n).toFixed(decimals).split('.');
+  const lastThree = whole.slice(-3);
+  const rest = whole.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ',');
+  return (n < 0 ? '−' : '') + (rest ? rest + ',' : '') + lastThree + (fraction ? '.' + fraction : '');
+}
+
+/** ৳ amount without a sign, e.g. money(1234567.5) → "৳12,34,568", money(1234.5, 2) → "৳1,234.50". */
 export function money(n, decimals = 0) {
   if (n == null) return '—';
-  return '৳' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return '৳' + grouped(Math.abs(n), decimals);
 }
 
 /** ৳ amount that always shows its sign, e.g. "+৳1,200" or "−৳300". */
@@ -20,12 +32,15 @@ export function plainMoney(n) {
   return (n < 0 ? '−' : '') + money(n);
 }
 
-/** Short ৳ amount for chart labels: "৳7.4k", "৳181k", "৳1.2M". */
+/** Short ৳ amount for chart labels, in thousand, lakh and crore: "৳7.4k", "৳1.8L", "৳1.2Cr". */
 export function shortMoney(n) {
   const a = Math.abs(n);
+  const short = (value, unit) => value.toFixed(value >= 100 ? 0 : 1).replace(/\.0$/, '') + unit;
   let text;
-  if (a >= 1e6) text = (a / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
-  else if (a >= 1e3) text = (a / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace(/\.0$/, '') + 'k';
+  // The thresholds sit just under 1 crore and 1 lakh, so "100k" shows as "1L" and "100L" as "1Cr".
+  if (a >= 99.95e5) text = short(a / 1e7, 'Cr');
+  else if (a >= 99.95e3) text = short(a / 1e5, 'L');
+  else if (a >= 1e3) text = short(a / 1e3, 'k');
   else text = String(Math.round(a));
   return (n < 0 ? '−' : '') + '৳' + text;
 }
