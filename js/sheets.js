@@ -116,7 +116,7 @@ export function saveSheetEdit() {
 export function removeSheet(id) {
   state.sheets = state.sheets.filter((s) => s.id !== id);
   saveSheets();
-  store.remove('dse.cache.' + id);
+  store.remove('portfolio.cache.' + id);
   delete state.data[id];
   if (Array.isArray(state.pick)) {
     const rest = state.pick.filter((x) => x !== id);

@@ -27,7 +27,7 @@ export function show(id, visible, display = '') {
 /** True when the screen is at least this many CSS pixels wide. */
 export const isWiderThan = (px) => matchMedia(`(min-width:${px + 1}px)`).matches;
 
-/** JSON values in localStorage. Every key this app uses starts with "dse.". */
+/** JSON values in localStorage. Every key this app uses starts with "portfolio.". */
 export const store = {
   get(key, fallback) {
     try {
@@ -52,3 +52,22 @@ export const store = {
     }
   },
 };
+
+// The app was called dse-portfolio and saved its keys as "dse.…". Move them across once, so
+// connected sheets, sign-in and settings carry over. A key already saved under the new name wins.
+(function moveOldKeys() {
+  try {
+    const old = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('dse.')) old.push(key);
+    }
+    for (const key of old) {
+      const renamed = 'portfolio.' + key.slice('dse.'.length);
+      if (localStorage.getItem(renamed) == null) localStorage.setItem(renamed, localStorage.getItem(key));
+      localStorage.removeItem(key);
+    }
+  } catch {
+    /* storage blocked: nothing to move */
+  }
+})();

@@ -68,7 +68,7 @@ export function setPick(pick) {
     if (state.sheets.length > 1 && sameIds(combinedIds(), pick)) pick = 'all';
   }
   state.pick = pick;
-  store.set('dse.pick', pick);
+  store.set('portfolio.pick', pick);
   state.selectedStock = null;
 }
 
@@ -101,7 +101,7 @@ export function pickLabel() {
 
 // Earlier versions remembered one sheet (shown with its owner's fixed income) or "all".
 if (state.pick == null) {
-  const old = store.get('dse.cur', null);
+  const old = store.get('portfolio.cur', null);
   const sheet = state.sheets.find((s) => s.id === old);
   state.pick = !sheet
     ? 'all'

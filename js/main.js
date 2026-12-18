@@ -82,7 +82,7 @@ function closePicker() {
 
 function setTheme(theme) {
   state.theme = theme;
-  store.set('dse.theme', theme);
+  store.set('portfolio.theme', theme);
   applyTheme();
 }
 
@@ -98,7 +98,7 @@ const actions = {
   signin: () => signIn(),
   signout: signOut,
   clearcid: () => {
-    store.remove('dse.clientId');
+    store.remove('portfolio.clientId');
     resetGoogle();
     render();
   },
@@ -125,7 +125,7 @@ document.addEventListener('click', (event) => {
   if (el.id === 'pickD' || el.id === 'pickM') return openPicker(el);
   if (el.id === 'collapse') {
     state.sidebarCollapsed = !state.sidebarCollapsed;
-    store.set('dse.mini', state.sidebarCollapsed);
+    store.set('portfolio.mini', state.sidebarCollapsed);
     state.menuOpen = false;
     return renderShell();
   }
@@ -164,7 +164,7 @@ document.addEventListener('click', (event) => {
   // Screen controls
   if (data.range) {
     state.chartRange = data.range;
-    store.set('dse.range', data.range);
+    store.set('portfolio.range', data.range);
     return render();
   }
   if (data.filter) {
@@ -222,7 +222,7 @@ document.addEventListener('submit', (event) => {
     event.preventDefault();
     const value = $('cid').value.trim();
     if (/\.apps\.googleusercontent\.com$/.test(value)) {
-      store.set('dse.clientId', value);
+      store.set('portfolio.clientId', value);
       resetGoogle();
       initGoogle();
     } else {
@@ -263,7 +263,7 @@ new ResizeObserver(() => {
 /* ---------- start ---------- */
 
 // Google's sign-in script loads separately and calls this when it's ready.
-window.dseGisLoaded = () => {
+window.gisLoaded = () => {
   initGoogle();
   render();
 };

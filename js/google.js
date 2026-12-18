@@ -6,7 +6,7 @@ import { store } from './dom.js';
 import { isFixedIncome } from './selection.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
-const config = window.DSE_CONFIG || {};
+const config = window.PORTFOLIO_CONFIG || {};
 
 // Tabs read from each kind of sheet. A1 ranges are generous so new rows are always included.
 export const STOCK_TABS = { pf: ['Portfolio', 'A1:AZ80'], st: ['Statistics', 'A1:B60'], roi: ['ROI_History', 'A1:J6000'], tx: ['Stock_Transaction', 'A1:P6000'] };
@@ -21,7 +21,7 @@ let tokenClient = null;
 let afterSignIn = null;
 
 /** The OAuth client ID: from config.js, or pasted into Settings. */
-export const clientId = () => (config.googleClientId || '').trim() || store.get('dse.clientId', '');
+export const clientId = () => (config.googleClientId || '').trim() || store.get('portfolio.clientId', '');
 export const clientIdFromConfig = () => !!(config.googleClientId || '').trim();
 export const hasToken = () => !!(state.token && state.token.exp > Date.now());
 const googleReady = () => !!(window.google && google.accounts && google.accounts.oauth2);
@@ -77,7 +77,7 @@ function onToken(response) {
   }
   // Treat the token as expired two minutes early.
   state.token = { t: response.access_token, exp: Date.now() + ((+response.expires_in || 3600) - 120) * 1000 };
-  store.set('dse.token', state.token);
+  store.set('portfolio.token', state.token);
   const next = afterSignIn;
   afterSignIn = null;
   if (next) next();
@@ -94,8 +94,8 @@ export function signOut() {
     }
   }
   state.token = null;
-  store.remove('dse.token');
-  for (const sheet of state.sheets) store.remove('dse.cache.' + sheet.id);
+  store.remove('portfolio.token');
+  for (const sheet of state.sheets) store.remove('portfolio.cache.' + sheet.id);
   state.data = {};
   render();
 }
@@ -113,7 +113,7 @@ async function sheetsApi(path) {
   }
   if (response.status === 401) {
     state.token = null;
-    store.remove('dse.token');
+    store.remove('portfolio.token');
     throw { code: 'auth' };
   }
   let body = {};
@@ -168,7 +168,7 @@ export async function loadSheet(sheet) {
       values = { pf: null, st: null, roi: null, tx: null, ...(await readTabs(sheet.id, present, false)) };
     }
     Object.assign(d, values, { at: Date.now(), parsed: null, loading: false, err: null });
-    store.set('dse.cache.' + sheet.id, { ...values, at: d.at });
+    store.set('portfolio.cache.' + sheet.id, { ...values, at: d.at });
   } catch (e) {
     d.loading = false;
     d.err = e;

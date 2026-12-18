@@ -1,18 +1,18 @@
 // The app's state, in one object. Anything worth keeping between visits is saved to localStorage.
 //
 // Saved keys:
-//   dse.sheets        connected sheets: [{ id, name, color, combine, kind?, owner?, added }]
-//   dse.pick          what the portfolio picker shows: "all" or a list of sheet ids
-//   dse.cache.<id>    the last values loaded from a sheet, so numbers show before signing in
-//   dse.token         Google access token and when it expires
-//   dse.clientId      OAuth client ID pasted in Settings (when config.js has none)
-//   dse.theme / dse.mini / dse.range   theme, collapsed sidebar, chart range
+//   portfolio.sheets        connected sheets: [{ id, name, color, combine, kind?, owner?, added }]
+//   portfolio.pick          what the portfolio picker shows: "all" or a list of sheet ids
+//   portfolio.cache.<id>    the last values loaded from a sheet, so numbers show before signing in
+//   portfolio.token         Google access token and when it expires
+//   portfolio.clientId      OAuth client ID pasted in Settings (when config.js has none)
+//   portfolio.theme / .mini / .range   theme, collapsed sidebar, chart range
 
 import { store } from './dom.js';
 
 export const state = {
-  sheets: store.get('dse.sheets', []),
-  pick: store.get('dse.pick', null),
+  sheets: store.get('portfolio.sheets', []),
+  pick: store.get('portfolio.pick', null),
 
   // Loaded sheet values and their parsed form, by sheet id:
   // { pf, st, roi, tx } for stock sheets, { h, t } for fixed income, plus { at, loading, err, parsed }.
@@ -28,26 +28,26 @@ export const state = {
   stockSort: 'marketValue',
   sortDirection: -1,
   dividendMode: 'amount', // or 'yield'
-  chartRange: store.get('dse.range', '1Y'),
+  chartRange: store.get('portfolio.range', '1Y'),
 
   // Settings
-  theme: store.get('dse.theme', 'auto'),
-  sidebarCollapsed: store.get('dse.mini', false),
+  theme: store.get('portfolio.theme', 'auto'),
+  sidebarCollapsed: store.get('portfolio.mini', false),
 
   // Google sign-in
-  token: store.get('dse.token', null),
+  token: store.get('portfolio.token', null),
   authMessage: null,
   syncing: false,
 };
 
 // Show cached numbers straight away.
 for (const sheet of state.sheets) {
-  const cached = store.get('dse.cache.' + sheet.id, null);
+  const cached = store.get('portfolio.cache.' + sheet.id, null);
   if (cached) state.data[sheet.id] = { ...cached };
 }
 
 export function saveSheets() {
-  store.set('dse.sheets', state.sheets);
+  store.set('portfolio.sheets', state.sheets);
 }
 
 /** Forget parsed results so they're rebuilt (after a sheet's name, owner or colour changes). */

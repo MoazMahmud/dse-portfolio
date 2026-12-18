@@ -6,7 +6,7 @@ It runs entirely in the browser: you sign in with Google, and the page reads you
 read-only access. No server, no database — the list of sheets, the theme and the last-synced
 numbers are stored in your browser only.
 
-Live: https://moazmahmud.com/dse-portfolio/
+Live: https://moazmahmud.com/investment-portfolio/
 
 ## Features
 
