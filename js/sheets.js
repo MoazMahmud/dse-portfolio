@@ -2,7 +2,7 @@
 
 import { state, render, saveSheets, clearParsed } from './state.js';
 import { $, store } from './dom.js';
-import { isStock, ownerOf, setPick } from './selection.js';
+import { isStock, isFixedIncome, ownerOf, setPick } from './selection.js';
 import { hasToken, signIn, sheetInfo, loadSheet, errorText, FIXED_REQUIRED, STOCK_REQUIRED } from './google.js';
 
 export const COLORS = [['Blue', '#4A8BC9'], ['Amber', '#E3A24A'], ['Teal', '#2E8C82'], ['Plum', '#8A5AA8']];
@@ -122,4 +122,98 @@ export function removeSheet(id) {
     setPick(rest.length ? rest : 'all');
   }
   render();
+}
+
+/* ---------- sharing the setup ---------- */
+
+// A setup link holds each sheet's id, name, colour, kind, owner and combine setting, never its
+// numbers: opening it still needs a Google sign-in that can read those sheets.
+// Format: ?setup=<base64url of {"v":1,"sheets":[[id, name, color, "s"|"fi", owner, 1|0], …]}>
+
+const toBase64Url = (text) =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromBase64Url = (code) =>
+  new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+
+/** A link that sets up the same sheets on another device. */
+export function setupLink() {
+  const sheets = state.sheets.map((s) => [s.id, s.name, s.color, isFixedIncome(s) ? 'fi' : 's', s.owner || '', s.combine !== false ? 1 : 0]);
+  return location.origin + location.pathname + '?setup=' + toBase64Url(JSON.stringify({ v: 1, sheets }));
+}
+
+/**
+ * On start: add the sheets from a ?setup= link that aren't here yet (sheets already set up stay
+ * as they are), then take the code out of the address so a reload doesn't add them again.
+ */
+export function importSetupLink() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get('setup');
+  if (code == null) return;
+  params.delete('setup');
+  const rest = params.toString();
+  history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+
+  let list = null;
+  try {
+    list = JSON.parse(fromBase64Url(code)).sheets;
+  } catch {
+    /* damaged link */
+  }
+  if (!Array.isArray(list)) {
+    state.linkMessage = 'That setup link is incomplete. Ask for a new one.';
+    return;
+  }
+
+  const known = new Set(state.sheets.map((s) => s.id));
+  const added = [];
+  for (const entry of list) {
+    if (!Array.isArray(entry)) continue;
+    const [id, name, color, kind, owner, combine] = entry;
+    if (typeof id !== 'string' || !/^[\w-]{20,100}$/.test(id) || known.has(id)) continue;
+    const sheet = {
+      id,
+      name: String(name || '').trim().slice(0, 60) || 'Portfolio',
+      color: /^#[0-9a-f]{6}$/i.test(color) ? color : COLORS[(state.sheets.length + added.length) % COLORS.length][1],
+      combine: combine !== 0,
+      added: Date.now() + added.length,
+    };
+    if (kind === 'fi') sheet.kind = 'fi';
+    const ownerName = String(owner || '').trim().slice(0, 40);
+    if (ownerName) sheet.owner = ownerName;
+    known.add(id);
+    added.push(sheet);
+  }
+
+  if (added.length) {
+    state.sheets = [...state.sheets, ...added];
+    saveSheets();
+    clearParsed();
+    const names = added.map((s) => s.name).join(', ');
+    state.linkMessage = `Added ${added.length === 1 ? 'a sheet' : added.length + ' sheets'} from the shared link: ${names}.`;
+  } else {
+    state.linkMessage = 'The sheets in that link are already set up here.';
+  }
+}
+
+/** Copy the setup link; if the browser won't allow it, show the link to copy by hand. */
+export async function copySetupLink() {
+  try {
+    await navigator.clipboard.writeText(setupLink());
+    state.shareNote = 'Link copied. Open it on the other device.';
+    state.shareShown = false;
+  } catch {
+    state.shareNote = 'Copy this link and open it on the other device:';
+    state.shareShown = true;
+  }
+  render();
+}
+
+/** The phone's share sheet (WhatsApp, Messenger, email…), or copying where there's none. */
+export async function shareSetupLink() {
+  if (typeof navigator.share !== 'function') return copySetupLink();
+  try {
+    await navigator.share({ title: 'Investment Portfolio', text: 'Open this to set up my portfolio sheets in Investment Portfolio', url: setupLink() });
+  } catch (error) {
+    if (!error || error.name !== 'AbortError') copySetupLink();
+  }
 }

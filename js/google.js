@@ -68,6 +68,7 @@ function onToken(response) {
   // Treat the token as expired two minutes early.
   state.token = { t: response.access_token, exp: Date.now() + ((+response.expires_in || 3600) - 120) * 1000 };
   store.set('portfolio.token', state.token);
+  state.linkMessage = null; // "Added … from the shared link" has done its job
   const next = afterSignIn;
   afterSignIn = null;
   if (next) next();

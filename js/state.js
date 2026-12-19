@@ -33,6 +33,11 @@ export const state = {
   theme: store.get('portfolio.theme', 'auto'),
   sidebarCollapsed: store.get('portfolio.mini', false),
 
+  // Sharing the setup
+  linkMessage: null, // what a ?setup= link added, shown until dismissed or signed in
+  shareNote: null,
+  shareShown: false, // show the link itself when copying didn't work
+
   // Google sign-in
   token: store.get('portfolio.token', null),
   authMessage: null,

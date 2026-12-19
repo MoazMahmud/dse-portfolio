@@ -6,7 +6,7 @@ import { money, timeLabel } from '../format.js';
 import { hasToken, errorText, STOCK_REQUIRED, STOCK_OPTIONAL, FIXED_REQUIRED } from '../google.js';
 import { isFixedIncome, ownerOf, sheetIdsOf } from '../selection.js';
 import { stockSheet, fixedIncomeFor } from '../model.js';
-import { COLORS } from '../sheets.js';
+import { COLORS, setupLink } from '../sheets.js';
 import { notice } from './shell.js';
 
 const OWNER_HELP = '<span class="mute" style="font-weight:400"> · stock and fixed-income sheets with the same owner show together</span>';
@@ -18,6 +18,7 @@ export function renderSettings() {
     : '<p class="mute" style="margin:8px 0 0">No sheets yet. Paste a sheet’s link to connect it.</p>');
   setHtml('connOut', connectStep());
   setHtml('acctCard', accountCard());
+  setHtml('shareBox', shareBox());
 }
 
 /** A connected sheet: what it is, whose it is, what it holds, and its buttons. */
@@ -103,6 +104,19 @@ function connectStep() {
     <label style="display:flex;align-items:center;gap:10px;font-size:14px;min-height:44px">
       <input type="checkbox" id="pf-combine" ${c.combine ? 'checked' : ''} style="width:20px;height:20px">Include in the combined view</label>
     <button class="btn pri" data-act="connect" style="align-self:flex-start">Connect sheet</button>`;
+}
+
+/** Share the setup: one link that adds these sheets on another device. */
+function shareBox() {
+  if (!state.sheets.length) return '';
+  const canShare = typeof navigator.share === 'function';
+  return `<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:12px;display:flex;flex-direction:column;gap:8px">
+    <b style="font-size:14px">Use these sheets on another device</b>
+    <p class="mute" style="margin:0;font-size:13px">One link sets them all up. It holds the sheets’ names and links, not your numbers, and opening it still needs a Google sign-in that can read them.</p>
+    <span style="display:flex;gap:8px;flex-wrap:wrap">${canShare ? '<button class="btn pri sm" data-act="shareSetup">Share…</button>' : ''}<button class="btn sm" data-act="copySetup">Copy link</button></span>
+    ${state.shareNote ? `<small class="mute" style="font-size:12px">${esc(state.shareNote)}</small>` : ''}
+    ${state.shareShown ? `<input class="field" readonly value="${esc(setupLink())}" aria-label="Setup link">` : ''}
+  </div>`;
 }
 
 /** Google account: sign in or out. */

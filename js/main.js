@@ -10,7 +10,7 @@ import { $, esc, setText, store } from './dom.js';
 import { initGoogle, signIn, signOut, syncAll, hasToken } from './google.js';
 import { setPick, togglePicked, pickFromLink, sheetIdsOf } from './selection.js';
 import { currentModel } from './model.js';
-import { checkSheet, connectSheet, rememberConnectForm, saveSheetEdit, removeSheet } from './sheets.js';
+import { checkSheet, connectSheet, rememberConnectForm, saveSheetEdit, removeSheet, importSetupLink, shareSetupLink, copySetupLink } from './sheets.js';
 import { renderShell, renderBanners, applyTheme } from './views/shell.js';
 import { renderOverview, drawReturnChart } from './views/overview.js';
 import { renderStocks } from './views/stocks.js';
@@ -97,6 +97,13 @@ const actions = {
   sync: syncAll,
   signin: () => signIn(),
   signout: signOut,
+  // Setup link
+  shareSetup: shareSetupLink,
+  copySetup: copySetupLink,
+  dismissLink: () => {
+    state.linkMessage = null;
+    render();
+  },
   // Stock detail panel
   closeDet: () => {
     state.selectedStock = null;
@@ -254,6 +261,7 @@ window.gisLoaded = () => {
 // Earlier versions let you paste your own OAuth client ID; the site now has its own.
 store.remove('portfolio.clientId');
 
+importSetupLink(); // ?setup=… from a shared link
 route();
 initGoogle();
 if (hasToken() && state.sheets.length) syncAll();

@@ -20,9 +20,13 @@ export function renderBanners(sheets) {
   } else if (!hasToken()) {
     const at = lastSynced(sheets);
     out.push(notice(
-      at ? `Showing numbers from your last sync (${esc(timeLabel(at))}). Sign in with Google to refresh.` : 'Sign in with Google to load your portfolio.',
+      state.linkMessage ? `${esc(state.linkMessage)} Sign in with Google to load them.`
+        : at ? `Showing numbers from your last sync (${esc(timeLabel(at))}). Sign in with Google to refresh.` : 'Sign in with Google to load your portfolio.',
       '<button class="btn pri" data-act="signin">Sign in with Google</button>',
     ));
+  }
+  if (state.linkMessage && (hasToken() || !state.sheets.length)) {
+    out.push(notice(esc(state.linkMessage), '<button class="btn" data-act="dismissLink">OK</button>'));
   }
   if (state.authMessage) out.push(notice(esc(state.authMessage)));
   for (const sheet of sheets) {
